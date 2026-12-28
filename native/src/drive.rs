@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use prost_reflect::{DynamicMessage, ReflectMessage, Value as PV};
 use serde_json::{json, Map, Value};
 
-use crate::{backend, carsmap, config, content, directstart, gamesettings, gameui, launch, lobby, logs, paths, procs, profiles, protos, serverproc, servers, startpatch};
+use crate::{backend, carsmap, config, content, directstart, gamesettings, gameui, launch, lobby, logs, paths, procs, profiles, protos, serverproc, servers, startpatch, userdata};
 
 pub const DRIVE_ID: &str = "acecm-drive";
 
@@ -36,7 +36,7 @@ const START_TIME_STEP_MIN: i64 = 5;
 
 const TERMINAL: [&str; 4] = ["idle", "launched", "failed", "cancelled"];
 
-fn defaults() -> Map<String, Value> {
+pub fn defaults() -> Map<String, Value> {
     let v = json!({
         "via": "sp", "server_id": "", "local_id": "", "server_ip": "", "server_tcp_port": 0, "server_udp_port": 0,
         "password": "", "car": "", "track_index": 18, "custom_track": "", "game_mode": "PRACTICE",
@@ -1972,7 +1972,55 @@ fn run_sp(pick: &Map<String, Value>) -> Result<(), Cancelled> {
     Ok(())
 }
 
+/// The folder (a game track: its name) and the layout a track is known by.
+fn known_as(t: &Value) -> (String, String) {
+    let f = s_or(t.get("folder"));
+    (if f.is_empty() { s_or(t.get("track")) } else { f }, s_or(t.get("layout")))
+}
+
+/// Track, layout and mode of a pick, for the history.
+fn goes_to(pick: &Map<String, Value>) -> (String, String, String) {
+    let all = content::tracks().get("tracks").and_then(|t| t.as_array()).cloned().unwrap_or_default();
+    let listed = |track: String, layout: String| {
+        let low = |v: Option<&Value>| s_or(v).to_lowercase();
+        all.iter().find(|t| [t.get("track"), t.get("custom_track")].into_iter().any(|n| low(n) == track.to_lowercase()) && low(t.get("layout")) == layout.to_lowercase())
+            .map(known_as).unwrap_or((track, layout))
+    };
+    let ((track, layout), mode) = match s_or(get(pick, "via")).as_str() {
+        "server" => {
+            let sv = find_public(pick).unwrap_or(Value::Null);
+            let mode = [sv.get("game_mode_type"), sv.get("current_session")].into_iter().flatten().find(|v| truthy(Some(v))).map(|v| s_of(Some(v))).unwrap_or_default();
+            (listed(s_or(sv.get("track")), s_or(sv.get("layout"))), mode)
+        }
+        "local" => {
+            let prof = find_local(pick).unwrap_or(Value::Null);
+            let ev = lobby::event(&prof);
+            (listed(s_or(ev.get("track")), s_or(ev.get("layout"))), s_or(prof.get("game_mode")))
+        }
+        "roam" => {
+            let map = s_or(get(pick, "fr_map"));
+            let own = all.iter().find(|t| !map.is_empty() && (s_or(t.get("custom_track")) == map || s_or(t.get("track")) == map));
+            let eifel = if map.is_empty() { "Eifel".to_string() } else { map.clone() };
+            (own.map(known_as).unwrap_or((eifel, "Freeroam".into())), "FREEROAM".into())
+        }
+        _ => (event(pick).map(|e| known_as(&e)).unwrap_or_default(), mode_name(pick)),
+    };
+    (track, layout, mode.trim_start_matches("GameModeType_").to_string())
+}
+
+/// ⚠ Whatever goes wrong with the history, the Drive goes on.
+fn noted<T>(f: impl FnOnce() -> Option<T>) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| { logs::warn("drive: the history could not be written"); None })
+}
+
+fn note_start(pick: &Map<String, Value>) -> Option<String> {
+    let car = s_or(get(pick, "car"));
+    let (track, layout, mode) = goes_to(pick);
+    userdata::history_begin(&json!({"car": car_model(&car), "preset": car, "track": track, "layout": layout, "mode": mode, "pick": pick}))
+}
+
 fn run(pick: Map<String, Value>) {
+    let at = noted(|| note_start(&pick));
     run_job(pick.clone());
     // the running game would not do it, for a reason of its own: a new start
     if kept() && phase() == "failed" && job_get("answered") != json!(true) {
@@ -1981,8 +2029,13 @@ fn run(pick: Map<String, Value>) {
         job_put("cold", json!(true));
         run_job(pick);
     }
-    if phase() != "launched" {
-        open_menu_if_waiting(&phase());
+    let end = phase();
+    // (stopped by the user: neither)
+    if let (Some(at), "launched" | "failed") = (at, end.as_str()) {
+        noted(|| { userdata::history_end(&at, end == "launched"); Some(()) });
+    }
+    if end != "launched" {
+        open_menu_if_waiting(&end);
     }
 }
 

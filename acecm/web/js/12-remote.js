@@ -76,7 +76,7 @@ async function evoshareQueue(base, queue) {
          server read as "no cars available". `contentPage && null` was a
          no-op left here by mistake, so nothing refreshed at all.
          Safe to rebuild Drive now: the live selection survives it. */
-      if (_page === 'drive') drivePage();
+      if (_page === 'drive' || _page === 'online') driveAgain();
       else if (_page === 'content') contentPage();
       return;
     }
@@ -243,7 +243,7 @@ async function contentFrom(s, onlyId) {
       // back - the download had worked, the screen just never redrew. With the
       // browser page gone this refreshed nothing at all.
       const spec = PAGES[_page];
-      if (spec && typeof spec[2] === 'function') spec[2]();
+      if (spec) spec[1]();
       // ⚠ Freshly fetched cars have no render yet. The list GET deliberately
       // never renders (it would spawn an evoview console per row on every
       // Drive keystroke), so without this the new cars sit there as blank
@@ -266,7 +266,7 @@ function fetchHostCard() {
   inp.placeholder = 'http://host:8092  or  1.2.3.4';
   inp.dataset.keep = '1';   // survives the page rebuilding under you
   inp.style.minWidth = '18em';
-  const go = el('button', 'primary', 'Fetch content');
+  const go = el('button', null, 'Fetch content');
   go.onclick = async () => {
     const host = inp.value.trim();
     if (!host) { toast('Paste the host’s ACECM link first', true); return; }

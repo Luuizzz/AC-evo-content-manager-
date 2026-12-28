@@ -85,6 +85,8 @@ async function mapsPage() {
       drive.onclick = async () => {
         const x = await api('drive', { via: 'sp', custom_track: m.name, game_mode: 'PRACTICE' });
         if (!x.ok) { toast(x.error || 'could not start', true); return; }
+        _driveRoam = false;
+        if (_driveSel) Object.assign(_driveSel, { via: 'sp', roam: false, custom_track: m.name });
         go('drive');
       };
       acts.append(drive);

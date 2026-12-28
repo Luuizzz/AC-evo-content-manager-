@@ -16,7 +16,6 @@ async function tracksPage() {
     const miss = await api('tracks/missing');
     if (miss && miss.ok && miss.count > 0) {
       const warn = el('div', 'card');
-      warn.style.borderLeft = '3px solid var(--accent)';
       warn.innerHTML = '<h2>' + miss.count + ' imported track'
         + (miss.count === 1 ? '' : 's') + ' missing</h2>'
         + '<div class="tiny dim" style="margin-bottom:9px">These are on disk '
@@ -81,7 +80,7 @@ async function tracksPage() {
       img.loading = 'lazy';
       img.alt = '';   // blank, not a broken-image glyph + caption
       img.style.cssText = 'width:100%;display:block;aspect-ratio:16/9;'
-        + 'object-fit:cover;background:#0c0e11';
+        + 'object-fit:cover;background:var(--well)';
       img.src = 'api/thumb/track?small=1&folder=' + encodeURIComponent(folder);
       // no cover: an empty frame of the same size, not a broken-image icon
       img.onerror = () => {

@@ -409,6 +409,7 @@ function evoPicker(title, rows, cur, onPick) {
   const box = el('div', 'pk-box pk-wide');
   const head = el('div', 'pk-head');
   const search = el('input');
+  search.type = 'search';
   search.placeholder = 'Filter…';
   const x = el('button', 'pk-x', '×');
   const body = el('div', 'pk-body');
@@ -470,7 +471,7 @@ function evoTile(box, img, title, sub, open) {
   const t = el('div', 'grow');
   t.innerHTML = `<b>${esc(title || 'Nothing selected')}</b>`
     + (sub ? `<div class="dp-sub">${esc(sub)}</div>` : '');
-  bar.append(t, el('span', 'dp-kebab', '⋮'));
+  bar.append(t, el('span', 'dp-kebab', tt('Change')));
   box.append(bar);
   box.onclick = open;
   box.title = 'Click to choose';
@@ -1482,6 +1483,7 @@ async function evoReplaysPage() {
   // ---- the list -------------------------------------------------------------
   const head = el('div', 'row wrap evo-rep-head');
   const search = el('input');
+  search.type = 'search';
   search.placeholder = 'Filter by track, car or date…';
   search.value = evoRepFilter.q;
   const fsel = el('select');
@@ -1600,7 +1602,7 @@ async function evoReplaysPage() {
     evoTile(tile, t && !t.missing ? evoTrackImg(t.folder) : '', title,
       [evoWhen(evoRepDate(r)), pr.kind].filter(Boolean).join(' · '), () => {});
     tile.title = '';
-    const add = (k, v) => { if (v) facts.append(el('div', 'evo-rep-fact', `<span class="dim">${esc(k)}</span> ${esc(v)}`)); };
+    const add = (k, v) => { if (v) facts.append(el('div', 'evo-rep-fact', `<span class="dim">${esc(k)}</span><span>${esc(v)}</span>`)); };
     add('Recorded with', pr.car === 'spectator' ? 'spectator camera' : carLabel(pr.car || inf.model));
     if (inf.captured) {
       add('Motion recorded', evoDur(inf.captured)

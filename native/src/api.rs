@@ -348,7 +348,8 @@ fn known(m: &Method, path: &str) -> bool {
             | "/api/convert/track_info" | "/api/convert/earlier" | "/api/convert/repair" | "/api/convert/leftovers"
             | "/api/evoview/catalog" | "/api/evoview/caps" | "/api/evoview/setups" | "/api/evoview/state"
             | "/api/evoview/controls" | "/api/evoview/replays" | "/api/evoview/places" | "/api/evoview/host_state"
-            | "/api/evoview/discover"),
+            | "/api/evoview/discover"
+            | "/api/meta" | "/api/presets" | "/api/history" | "/api/cars/specs"),
         Method::POST => matches!(path, "/api/config" | "/api/splines/ship"
             | "/api/trackdeploy/deploy" | "/api/trackdeploy/restore"
             | "/api/trackdeploy/redeclare" | "/api/trackdeploy/redeclare_client"
@@ -378,7 +379,8 @@ fn known(m: &Method, path: &str) -> bool {
             | "/api/evoview/profile" | "/api/evoview/launch" | "/api/evoview/stop" | "/api/evoview/bind"
             | "/api/evoview/ffb" | "/api/evoview/wheel_setup" | "/api/evoview/host" | "/api/evoview/host_stop"
             | "/api/evoview/server_info" | "/api/evoview/host_admin"
-            | "/api/evoview/replay_info" | "/api/evoview/replay_play" | "/api/evoview/replay_folder"),
+            | "/api/evoview/replay_info" | "/api/evoview/replay_play" | "/api/evoview/replay_folder"
+            | "/api/meta" | "/api/meta/views" | "/api/presets"),
         _ => false,
     }
 }
@@ -531,6 +533,17 @@ pub async fn handle(peer: IpAddr, req: Request) -> Response {
             json_resp(200, &blocking(move || crate::viewer::index(refresh)).await)
         }
         (false, "/api/cars") => json_resp(200, &blocking(crate::content::cars).await),
+        (false, "/api/cars/specs") => json_resp(200, &blocking(crate::carspecs::all).await),
+        // what the user adds to the library (userdata.rs)
+        (false, "/api/meta") => json_resp(200, &blocking(crate::userdata::meta).await),
+        (true, "/api/meta") => { let b = body.clone(); json_resp(200, &blocking(move || crate::userdata::set_meta(&b)).await) }
+        (true, "/api/meta/views") => { let b = body.clone(); json_resp(200, &blocking(move || crate::userdata::set_views(&b)).await) }
+        (false, "/api/presets") => json_resp(200, &blocking(crate::userdata::presets).await),
+        (true, "/api/presets") => { let b = body.clone(); json_resp(200, &blocking(move || crate::userdata::edit_presets(&b)).await) }
+        (false, "/api/history") => {
+            let n = q_get(&query, "limit").and_then(|v| v.parse().ok()).unwrap_or(200);
+            json_resp(200, &blocking(move || crate::userdata::history(n)).await)
+        }
         (false, "/api/tracks") => json_resp(200, &blocking(crate::content::tracks).await),
         (false, "/api/gamesettings") => { let only = q_flag(&query, "decodable"); json_resp(200, &blocking(move || {
             let mut v = crate::gamesettings::state();

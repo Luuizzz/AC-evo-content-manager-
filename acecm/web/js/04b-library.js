@@ -1,0 +1,730 @@
+/* ACECM UI - the library template: a dense list on the left, one object on the
+   right, one filter for both. A page gives it its objects, fields and detail
+   (05-cars.js); this file owns the list, the filter, the views, the keyboard
+   and what the user adds to an object (star, rating, tags, notes). */
+
+const icon = (d, size) => `<svg width="${size || 16}" height="${size || 16}" viewBox="0 0 24 24" fill="none" stroke="currentColor" `
+  + `stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  star: '<path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  filter: '<path d="M4 7h16M7 12h10M10 17h4"/>',
+  close: '<path d="m7 7 10 10M17 7 7 17"/>',
+  more: '<path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="2.6"/>',
+  warn: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17h.01"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  chevron: '<path d="m9.5 6 6 6-6 6"/>',
+  down: '<path d="m7 10 5 5 5-5"/>',
+  plus: '<path d="M12 5.5v13M5.5 12h13"/>',
+  car: '<path d="M3 16.5v-3.2l2.4-.9L7.6 8.6A2 2 0 0 1 9.3 7.5h4.9a2 2 0 0 1 1.5.7l3.2 3.8 1.6.6a1.4 1.4 0 0 1 .9 1.3v2.6h-2.2M8.6 16.5h6.8"/><circle cx="6.8" cy="16.7" r="1.8"/><circle cx="17.2" cy="16.7" r="1.8"/>',
+};
+
+/* ---- what the user adds: api/meta ---- */
+const userMeta = {
+  items: {}, views: [], ready: false,
+  async load() {
+    const r = await api('meta', null, { quiet: true });
+    this.ready = !!(r && r.items);
+    if (this.ready) { this.items = r.items; this.views = r.views || []; }
+    return this.ready;
+  },
+  get(key) { return this.items[key] || {}; },
+  /* Shown at once, put back if it could not be written. */
+  async patch(key, patch) {
+    const was = this.items[key];
+    const mine = this.items[key] = { ...(was || {}), ...patch };
+    const r = await api('meta', { key, patch }, { quiet: true });
+    // (another change may have been made while this one was being written)
+    if (r && r.ok) { if (r.item && this.items[key] === mine) this.items[key] = r.item; return true; }
+    if (was) this.items[key] = was; else delete this.items[key];
+    toast(t('Could not save') + (r && r.error ? ': ' + r.error : ''), true);
+    return false;
+  },
+  async saveViews(views) {
+    const was = this.views;
+    this.views = views;
+    const r = await api('meta/views', { views }, { quiet: true });
+    if (r && r.ok) { this.views = r.views || views; return true; }
+    this.views = was;
+    toast(t('Could not save') + (r && r.error ? ': ' + r.error : ''), true);
+    return false;
+  },
+};
+
+/* ---- menus ---- */
+let _menuClose = null;
+function closeMenu() { if (_menuClose) _menuClose(); }
+function openFloat(anchor, box, opts) {
+  closeMenu();
+  const back = document.activeElement;
+  document.body.append(box);
+  const place = () => {
+    const a = anchor.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
+    const right = opts && opts.right;
+    let x = right ? a.right - w : a.left, y = a.bottom + 6;
+    x = Math.max(8, Math.min(x, innerWidth - w - 8));
+    const up = y + h > innerHeight - 8 && a.top - h - 6 > 8;
+    if (up) y = a.top - h - 6;
+    box.style.left = x + 'px';
+    box.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px';
+    box.style.setProperty('--ox', right ? '100%' : '0');
+    box.style.setProperty('--oy', up ? '100%' : '0');
+  };
+  place();
+  anchor.setAttribute('aria-expanded', 'true');
+  const away = e => { if (!box.contains(e.target) && !anchor.contains(e.target)) closeMenu(); };
+  const key = e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); }
+  };
+  addEventListener('pointerdown', away, true);
+  addEventListener('keydown', key, true);
+  addEventListener('resize', closeMenu);
+  _menuClose = () => {
+    _menuClose = null;
+    removeEventListener('pointerdown', away, true);
+    removeEventListener('keydown', key, true);
+    removeEventListener('resize', closeMenu);
+    anchor.setAttribute('aria-expanded', 'false');
+    const had = box.contains(document.activeElement);
+    box.remove();
+    if (had && back && back.isConnected) back.focus({ preventScroll: true });
+    if (opts && opts.onClose) opts.onClose();
+  };
+  return place;
+}
+/* items: {label, run, danger, note, on} or null for a line. */
+function openMenu(anchor, items, opts) {
+  if (anchor.getAttribute('aria-expanded') === 'true') { closeMenu(); return; }
+  const box = el('div', 'menu');
+  box.setAttribute('role', 'menu');
+  const ticks = items.some(i => i && i.on !== undefined);
+  for (const it of items) {
+    if (!it) { box.append(el('hr')); continue; }
+    const b = el('button', it.danger ? 'danger' : null);
+    b.setAttribute('role', 'menuitem');
+    if (ticks) b.append(el('span', 'tick', it.on ? icon(ICON.check, 14) : ''));
+    b.append(el('span', null, esc(it.label)));
+    if (it.note) b.append(el('span', 'r', esc(it.note)));
+    b.disabled = !!it.disabled;
+    b.onclick = () => { closeMenu(); it.run(); };
+    box.append(b);
+  }
+  box.addEventListener('keydown', e => {
+    const all = [...box.querySelectorAll('button:not(:disabled)')], i = all.indexOf(document.activeElement);
+    const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined || !all.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    all[(to + all.length) % all.length].focus();
+  });
+  openFloat(anchor, box, opts);
+  const first = box.querySelector('button:not(:disabled)');
+  if (first) first.focus({ preventScroll: true });
+}
+
+function starButton(on, label) {
+  const b = el('button', 'star' + (on ? ' on' : ''), icon(ICON.star, 16));
+  b.title = label || t(on ? 'Remove from favourites' : 'Add to favourites');
+  b.setAttribute('aria-label', b.title);
+  b.setAttribute('aria-pressed', String(!!on));
+  return b;
+}
+
+/* ---- the template ----
+   cfg: id, scope, schema, get(item, key), plain(item), key(item), items(),
+        name(item), issue(item), thumb(item) -> url, views() -> [{id, name, q}],
+        sorts: [{id, label, field, desc, group(item), show(item) -> text}],
+        chip(term) -> label, panel(box, api), detail(item, box, api),
+        open(item), placeholder, count(n, total), empty(api) -> {title, text, action}
+   State survives the page being rebuilt. */
+const _libState = {};
+let _lib = null;
+const LIB_ROW = 40, LIB_GROUP = 28;
+
+function libraryView(host, cfg) {
+  const st = _libState[cfg.id] || (_libState[cfg.id] = { terms: [], text: '', sort: cfg.sorts[0].id, flip: false, sel: '', view: '', top: 0 });
+  const root = el('div', userMeta.ready ? 'lib' : 'lib no-mine');
+  const bar = el('div', 'lib-bar');
+  const left = el('div', 'lib-left');
+  const right = el('div', 'lib-right');
+  root.append(bar, left, right);
+
+  // the filter field
+  const field = el('div', 'qf');
+  const input = el('input');
+  input.type = 'search';
+  input.spellcheck = false;
+  input.autocomplete = 'off';
+  input.placeholder = cfg.placeholder;
+  input.setAttribute('aria-label', t('Filter'));
+  input.setAttribute('aria-controls', 'lib-list');
+  input.value = st.text;
+  field.innerHTML = icon(ICON.search, 15);
+  const slash = el('kbd', null, '/');
+  field.append(input, slash);
+  field.onpointerdown = e => { if (e.target === field) { e.preventDefault(); input.focus(); } };
+  const panelBtn = el('button', null, icon(ICON.filter, 15) + `<span>${esc(t('Filter'))}</span>`);
+  bar.append(field, panelBtn);
+
+  // the list
+  const head = el('div', 'lib-head');
+  const count = el('span');
+  count.setAttribute('aria-live', 'polite');
+  const sortBtn = el('button');
+  head.append(count, sortBtn);
+  const lv = el('div', 'lv');
+  lv.id = 'lib-list';
+  lv.tabIndex = 0;
+  lv.setAttribute('role', 'listbox');
+  lv.setAttribute('aria-label', cfg.label);
+  const stick = el('div', 'lv-stick lv-g');
+  const inner = el('div', 'lv-in');
+  lv.append(stick, inner);
+  const none = el('div', 'lib-empty');
+  none.hidden = true;
+  left.append(head, lv, none);
+
+  let rows = [], order = [], height = 0, shown = new Map(), byId = new Map(), frame = 0;
+  const full = () => [...st.terms, st.text].join(' ').trim();
+  const sort = () => cfg.sorts.find(s => s.id === st.sort) || cfg.sorts[0];
+
+  function compare(s) {
+    const dir = (s.desc ? -1 : 1) * (st.flip ? -1 : 1);
+    return (a, b) => {
+      if (s.field) {
+        const x = cfg.get(a, s.field), y = cfg.get(b, s.field);
+        const nx = x == null || x === '', ny = y == null || y === '';
+        // what is not known goes last, whichever way it is sorted
+        if (nx !== ny) return nx ? 1 : -1;
+        if (!nx) {
+          const c = typeof x === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { sensitivity: 'base' });
+          if (c) return c * dir;
+        }
+      }
+      return cfg.name(a).localeCompare(cfg.name(b), undefined, { numeric: true, sensitivity: 'base' }) * (s.field === undefined ? dir : 1);
+    };
+  }
+
+  function build() {
+    const all = cfg.items();
+    const s = sort();
+    order = all.filter(Query.matcher(full(), cfg.schema, cfg.get, cfg.plain)).sort(compare(s));
+    rows = [];
+    byId = new Map();
+    let y = 0, g = null;
+    for (const item of order) {
+      if (s.group) {
+        const name = s.group(item);
+        if (name !== g) { g = name; rows.push({ group: name, top: y, h: LIB_GROUP }); y += LIB_GROUP; }
+      }
+      const r = { item, id: cfg.key(item), group: g, top: y, h: LIB_ROW, n: byId.size };
+      byId.set(r.id, r);
+      rows.push(r);
+      y += LIB_ROW;
+    }
+    height = y;
+    inner.style.height = height + 'px';
+    stick.hidden = !s.group || !order.length;
+    for (const n of shown.values()) n.remove();
+    shown = new Map();
+    count.textContent = cfg.count(order.length, all.length);
+    sortBtn.innerHTML = `<span>${esc(t('Order: {what}', { what: s.label }))}</span>` + icon(ICON.down, 13);
+    const nothing = !order.length;
+    lv.hidden = nothing;
+    none.hidden = !nothing;
+    if (nothing) paintNone();
+    paint();
+  }
+
+  function paintNone() {
+    const e = cfg.empty({ query: full(), clear: () => setQuery('') });
+    none.innerHTML = `<b>${esc(e.title)}</b>${esc(e.text || '')}`;
+    if (e.action) {
+      const b = el('button', null, esc(e.action[0]));
+      b.onclick = e.action[1];
+      none.append(el('br'), b);
+    }
+  }
+
+  function fill(n, r) {
+    const { item } = r;
+    const on = r.id === st.sel;
+    n.className = 'lv-r' + (on ? ' on' : '');
+    n.setAttribute('aria-selected', String(on));
+    const s = sort();
+    const val = s.show(item);
+    const kv = n.querySelector('.kv');
+    kv.textContent = val == null ? t('no data') : val;
+    kv.classList.toggle('no', val == null);
+    const issue = cfg.issue && cfg.issue(item);
+    const nm = n.querySelector('.nm');
+    if (nm.dataset.k !== cfg.name(item) + '|' + (issue || '')) {
+      nm.dataset.k = cfg.name(item) + '|' + (issue || '');
+      nm.innerHTML = esc(cfg.name(item)) + (issue ? icon(ICON.warn, 13) : '');
+      nm.title = issue || cfg.name(item);
+    }
+    const fav = !!cfg.get(item, 'fav');
+    const star = n.querySelector('.star');
+    star.classList.toggle('on', fav);
+    star.title = t(fav ? 'Remove from favourites' : 'Add to favourites');
+    star.setAttribute('aria-label', star.title);
+  }
+
+  function make(r) {
+    if (!r.item) {
+      const g = el('div', 'lv-g', esc(r.group));
+      g.style.top = r.top + 'px';
+      return g;
+    }
+    const n = el('div');
+    n.id = 'lv-' + r.n;
+    n.setAttribute('role', 'option');
+    n.setAttribute('aria-setsize', order.length);
+    n.setAttribute('aria-posinset', r.n + 1);
+    n.style.top = r.top + 'px';
+    n.innerHTML = `<span class="th">${icon(cfg.icon, 22)}</span><span class="nm"></span><span class="kv"></span>`;
+    const url = cfg.thumb(r.item);
+    if (url) {
+      const img = el('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.onerror = () => { img.style.visibility = 'hidden'; };
+      img.src = url;
+      n.firstChild.append(img);
+    }
+    const star = starButton(false);
+    star.tabIndex = -1;
+    n.append(star);
+    n.onclick = e => {
+      if (e.target.closest('.star')) { toggleFav(r.item); lv.focus({ preventScroll: true }); return; }
+      select(r.id);
+    };
+    n.ondblclick = e => { if (!e.target.closest('.star')) cfg.open(r.item); };
+    fill(n, r);
+    return n;
+  }
+
+  function firstAt(y) {
+    let a = 0, b = rows.length - 1, hit = 0;
+    while (a <= b) {
+      const m = (a + b) >> 1;
+      if (rows[m].top <= y) { hit = m; a = m + 1; } else b = m - 1;
+    }
+    return hit;
+  }
+
+  function paint() {
+    frame = 0;
+    if (!rows.length) return;
+    const y = lv.scrollTop, h = lv.clientHeight || 800;
+    const keep = new Set();
+    for (let i = firstAt(y - 240); i < rows.length && rows[i].top < y + h + 240; i++) {
+      const r = rows[i];
+      keep.add(r);
+      if (!shown.has(r)) { const n = make(r); shown.set(r, n); inner.append(n); }
+    }
+    for (const [r, n] of shown) if (!keep.has(r)) { n.remove(); shown.delete(r); }
+    if (!stick.hidden) {
+      const g = rows[firstAt(y)].group;
+      if (stick.textContent !== g) stick.textContent = g;
+    }
+  }
+  lv.addEventListener('scroll', () => { st.top = lv.scrollTop; if (!frame) frame = requestAnimationFrame(paint); }, { passive: true });
+
+  function refill() { for (const [r, n] of shown) if (r.item) fill(n, r); }
+
+  function reveal(r) {
+    const cover = stick.hidden ? 0 : LIB_GROUP;
+    if (r.top - cover < lv.scrollTop) lv.scrollTop = r.top - cover;
+    else if (r.top + r.h > lv.scrollTop + lv.clientHeight) lv.scrollTop = r.top + r.h - lv.clientHeight;
+  }
+
+  function select(id, quiet) {
+    const r = byId.get(id);
+    if (!r) return;
+    const same = st.sel === id;
+    st.sel = id;
+    if (!quiet) reveal(r);
+    paint();
+    refill();
+    lv.setAttribute('aria-activedescendant', 'lv-' + r.n);
+    if (!same || quiet) drawDetail();
+  }
+
+  function move(by, abs) {
+    if (!order.length) return;
+    const cur = byId.get(st.sel);
+    const n = abs !== undefined ? abs : cur ? cur.n + by : 0;
+    select(cfg.key(order[Math.max(0, Math.min(order.length - 1, n))]));
+  }
+
+  const current = () => cfg.items().find(x => cfg.key(x) === st.sel) || null;
+  let detailFor = '';
+  function drawDetail() {
+    const item = current();
+    if (detailFor !== st.sel) right.scrollTop = 0;
+    detailFor = st.sel;
+    right.innerHTML = '';
+    if (item) cfg.detail(item, right, self);
+  }
+
+  // the filter
+  function commit(all) {
+    const words = Query.parse(st.text, cfg.schema);
+    const stay = [];
+    for (const w of words) {
+      if (w.key && w.state !== 'open' && (all || !w.last)) st.terms.push(w.raw);
+      else stay.push(w.raw);
+    }
+    if (stay.length === words.length) return false;
+    st.text = stay.join(' ');
+    input.value = st.text;
+    return true;
+  }
+  function paintChips() {
+    field.querySelectorAll('.qchip').forEach(n => n.remove());
+    st.terms.forEach((raw, i) => {
+      const x = Query.parse(raw, cfg.schema)[0];
+      const c = el('span', 'qchip' + (x && x.state === 'ok' ? '' : ' bad'));
+      const name = el('button', null, esc(x && x.state === 'ok' ? cfg.chip(x) : raw));
+      name.title = x && x.state === 'ok' ? t('Edit this filter') : t('Unknown filter');
+      name.onclick = () => {
+        st.terms.splice(i, 1);
+        st.text = (raw + (st.text ? ' ' + st.text : ''));
+        input.value = st.text;
+        changed();
+        input.focus();
+        input.setSelectionRange(raw.length, raw.length);
+      };
+      const x2 = el('button', null, icon(ICON.close, 13));
+      x2.title = t('Remove');
+      x2.setAttribute('aria-label', t('Remove') + ': ' + name.textContent);
+      x2.onclick = () => { st.terms.splice(i, 1); changed(); input.focus(); };
+      c.append(name, x2);
+      field.insertBefore(c, input);
+    });
+    const any = !!(st.terms.length || st.text);
+    field.classList.toggle('has', any);
+    input.placeholder = st.terms.length ? '' : cfg.placeholder;
+    let clear = field.querySelector('.star');
+    if (any && !clear) {
+      clear = el('button', 'star', icon(ICON.close, 15));
+      clear.title = t('Clear filter');
+      clear.setAttribute('aria-label', clear.title);
+      clear.onclick = () => { setQuery(''); input.focus(); };
+      field.append(clear);
+    } else if (!any && clear) clear.remove();
+  }
+  function changed() {
+    paintChips();
+    paintViews();
+    lv.scrollTop = 0;
+    build();
+    if (!byId.has(st.sel) && order.length) select(cfg.key(order[0]));
+  }
+  function setQuery(q, view) {
+    st.terms = [];
+    st.text = q;
+    if (view !== undefined) st.view = view;
+    if (!q) st.view = '';
+    input.value = q;
+    commit(true);
+    changed();
+  }
+  /* What a click on a datum does: add the filter, or replace the one on the
+     same field. The list and the field say what happened. */
+  function addTerm(key, raw) {
+    const mine = r => { const x = Query.parse(r, cfg.schema)[0]; return x && x.key === key && !x.neg; };
+    const had = st.terms.includes(raw);
+    st.terms = st.terms.filter(r => (key === 'tag' ? r !== raw : !mine(r)));
+    if (raw && !had) st.terms.push(raw);
+    changed();
+  }
+  const hasTerm = raw => st.terms.includes(raw);
+  const termOf = key => st.terms.map(r => Query.parse(r, cfg.schema)[0]).find(x => x && x.key === key && !x.neg) || null;
+
+  input.oninput = () => { st.text = input.value; commit(false); changed(); };
+  input.onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); if (commit(true)) changed(); else lv.focus(); }
+    else if (e.key === 'Backspace' && !input.value && st.terms.length) { st.terms.pop(); changed(); }
+    else if (e.key === 'Escape') { e.preventDefault(); if (full()) setQuery(''); else input.blur(); }
+  };
+
+  panelBtn.setAttribute('aria-haspopup', 'dialog');
+  panelBtn.onclick = () => {
+    if (panelBtn.getAttribute('aria-expanded') === 'true') { closeMenu(); return; }
+    const box = el('div', 'menu panel');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', t('Filter'));
+    cfg.panel(box, self);
+    openFloat(panelBtn, box, { right: true });
+    const f = box.querySelector('select, input, button');
+    if (f) f.focus({ preventScroll: true });
+  };
+  sortBtn.title = t('Order by');
+  sortBtn.onclick = () => openMenu(sortBtn, [
+    ...cfg.sorts.map(s => ({ label: s.label, on: s.id === sort().id, run: () => { st.sort = s.id; st.flip = false; resort(); } })),
+    null, { label: t('Reverse'), on: st.flip, run: () => { st.flip = !st.flip; resort(); } },
+  ], { right: true });
+  function resort() { lv.scrollTop = 0; build(); const r = byId.get(st.sel); if (r) reveal(r); lv.focus({ preventScroll: true }); }
+
+  // the views: ready-made filters and the user's own, as tabs of the page
+  const tabs = el('nav', 'tabs');
+  const mineViews = () => userMeta.views.filter(v => v.scope === cfg.scope);
+  let naming = null;
+  function paintViews() {
+    const q = Query.canon(full(), cfg.schema);
+    const same = v => Query.canon(v.q, cfg.schema) === q;
+    const ready = cfg.views(), own = mineViews();
+    const hit = own.find(v => v.id === st.view && same(v)) || ready.find(same) || own.find(same);
+    const last = own.find(v => v.id === st.view);
+    tabs.innerHTML = '';
+    for (const v of [...ready, ...own]) {
+      const b = el('button', v === hit ? 'on' : null, esc(v.name) + (v.n ? ` <span class="n">${v.n}</span>` : ''));
+      b.setAttribute('aria-pressed', String(v === hit));
+      b.onclick = () => setQuery(v.q, own.includes(v) ? v.id : '');
+      if (own.includes(v)) b.oncontextmenu = e => { e.preventDefault(); viewMenu(b, v); };
+      tabs.append(b);
+      if (v === hit && own.includes(v)) {
+        const m = el('button', null, icon(ICON.more, 15));
+        m.title = t('View options');
+        m.setAttribute('aria-label', m.title);
+        m.style.marginLeft = '-14px';
+        m.onclick = () => viewMenu(m, v);
+        tabs.append(m);
+      }
+    }
+    if (naming) { tabs.append(naming); return; }
+    if (q && !hit) {
+      const s = el('button', 'add', icon(ICON.plus, 13) + `<span>${esc(t('Save view'))}</span>`);
+      s.onclick = () => {
+        if (!last) { askName('', name => addView(name)); return; }
+        openMenu(s, [
+          { label: t('Update "{name}"', { name: last.name }), run: () => putViews(userMeta.views.map(v => (v === last ? { ...v, q: full() } : v))) },
+          { label: t('Save as a new view…'), run: () => askName('', name => addView(name)) },
+        ]);
+      };
+      tabs.append(s);
+    }
+  }
+  async function putViews(list) { await userMeta.saveViews(list); paintViews(); }
+  function addView(name) {
+    const v = { id: 'v' + Date.now().toString(36), name, scope: cfg.scope, q: full() };
+    st.view = v.id;
+    putViews([...userMeta.views, v]);
+  }
+  function viewMenu(anchor, v) {
+    openMenu(anchor, [
+      { label: t('Rename…'), run: () => askName(v.name, name => putViews(userMeta.views.map(x => (x.id === v.id ? { ...x, name } : x)))) },
+      { label: t('Delete view'), danger: true, run: async () => {
+        const was = userMeta.views;
+        await putViews(was.filter(x => x.id !== v.id));
+        toast(t('View deleted'), false, [t('Undo'), () => putViews(was)]);
+      } },
+    ]);
+  }
+  function askName(value, done) {
+    const i = el('input', 'view-name');
+    i.value = value;
+    i.maxLength = 40;
+    i.placeholder = t('View name');
+    i.setAttribute('aria-label', t('View name'));
+    let over = false;
+    const end = ok => {
+      if (over) return;
+      over = true;
+      naming = null;
+      const name = i.value.trim();
+      if (ok && name) done(name);
+      paintViews();
+    };
+    i.onkeydown = e => {
+      if (e.key === 'Enter') end(true);
+      else if (e.key === 'Escape') { e.stopPropagation(); end(false); }
+    };
+    i.onblur = () => end(true);
+    naming = i;
+    paintViews();
+    i.focus();
+    i.select();
+  }
+
+  async function toggleFav(item) {
+    const key = cfg.metaKey(item);
+    const p = userMeta.patch(key, { fav: !userMeta.get(key).fav });
+    self.touch(item);
+    if (!await p) self.touch(item);
+  }
+
+  function onKey(e) {
+    if (!root.isConnected) { removeEventListener('keydown', onKey); return; }
+    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || $('.pk-veil') || _menuClose) return;
+    const a = document.activeElement;
+    const typing = a && a.matches('input, textarea, select');
+    if (e.key === '/' && !typing) { e.preventDefault(); input.focus(); input.select(); return; }
+    if (typing && a !== input) return;
+    const free = !a || a === document.body || a === lv || a === input;
+    if (!free) return;
+    const page = Math.max(1, Math.floor(lv.clientHeight / LIB_ROW) - 1);
+    const by = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page }[e.key];
+    if (by) { e.preventDefault(); move(by); return; }
+    if (a === input) return;
+    if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); move(0, e.key === 'Home' ? 0 : order.length - 1); }
+    else if (e.key === 'Enter' && a === lv) { e.preventDefault(); const it = current(); if (it) cfg.open(it); }
+    else if ((e.key === 'f' || e.key === 'F') && a === lv) { const it = current(); if (it) toggleFav(it); }
+  }
+  addEventListener('keydown', onKey);
+
+  let seen = 0;
+  const ro = new ResizeObserver(() => {
+    if (!root.isConnected) { ro.disconnect(); return; }
+    // the first real height arrives after the page is put on screen
+    if (!seen && lv.clientHeight) { seen = 1; if (st.top) lv.scrollTop = st.top; }
+    paint();
+  });
+  ro.observe(lv);
+
+  const self = {
+    root, select, setQuery, addTerm, hasTerm, termOf, toggleFav, current, drawDetail, query: full,
+    /* One object changed: its row, the views' counts and its detail's star. */
+    touch(item) {
+      refill();
+      paintViews();
+      const star = right.querySelector('.dt-top .star');
+      if (star && current() === item) {
+        const on = !!cfg.get(item, 'fav');
+        star.classList.toggle('on', on);
+        star.setAttribute('aria-pressed', String(on));
+        star.title = t(on ? 'Remove from favourites' : 'Add to favourites');
+        star.setAttribute('aria-label', star.title);
+      }
+    },
+    /* Data arrived or changed: same place, same selection. */
+    refresh(detailToo) {
+      const y = lv.scrollTop;
+      build();
+      lv.scrollTop = y;
+      paint();
+      paintViews();
+      if (!st.sel || (!byId.has(st.sel) && !current())) { if (order.length) select(cfg.key(order[0]), true); }
+      // ⚠ never under someone who is writing in it
+      else if (detailToo && !(right.contains(document.activeElement) && document.activeElement.matches('input, textarea'))) drawDetail();
+    },
+  };
+  host.append(root);
+  pageTabs(tabs);
+  paintChips();
+  build();
+  paintViews();
+  if (!current() && order.length) st.sel = cfg.key(order[0]);
+  refill();
+  drawDetail();
+  _lib = self;
+  return self;
+}
+
+/* What the user adds to an object, the same on every detail. */
+function mineBox(key, view, item) {
+  const box = el('div', 'mine');
+  const line = (label, node, top) => {
+    const l = el('div', 'ln' + (top ? ' top' : ''));
+    l.append(el('span', null, esc(label)), node);
+    box.append(l);
+  };
+  const rate = el('div', 'rate');
+  rate.setAttribute('role', 'group');
+  rate.setAttribute('aria-label', t('Rating'));
+  const paintRate = () => {
+    const n = userMeta.get(key).rating || 0;
+    [...rate.children].forEach((b, i) => { b.classList.toggle('on', i < n); b.setAttribute('aria-pressed', String(i + 1 === n)); });
+  };
+  for (let i = 1; i <= 5; i++) {
+    const b = el('button', null, icon(ICON.star, 16));
+    b.title = t('{n} of 5', { n: i });
+    b.setAttribute('aria-label', b.title);
+    b.onclick = async () => {
+      const p = userMeta.patch(key, { rating: userMeta.get(key).rating === i ? 0 : i });
+      paintRate();
+      await p;
+      paintRate();
+      view.touch(item);
+    };
+    rate.append(b);
+  }
+  paintRate();
+  line(t('Rating'), rate);
+
+  const tags = el('div', 'tags');
+  const paintTags = () => {
+    // ⚠ taking it out of the page blurs it, and its blur adds a tag
+    const old = tags.querySelector('input');
+    if (old) old.onblur = null;
+    tags.innerHTML = '';
+    const list = userMeta.get(key).tags || [];
+    for (const name of list) {
+      const c = el('span', 'qchip');
+      const f = el('button', null, esc(name));
+      f.title = '#' + name;
+      f.onclick = () => view.addTerm('tag', '#' + Query.quote(name));
+      const x = el('button', null, icon(ICON.close, 13));
+      x.title = t('Remove tag {name}', { name });
+      x.setAttribute('aria-label', x.title);
+      x.onclick = () => save(list.filter(v => v !== name));
+      c.append(f, x);
+      tags.append(c);
+    }
+    const i = el('input');
+    i.placeholder = t('Add tag');
+    i.setAttribute('aria-label', t('Add tag'));
+    i.maxLength = 40;
+    i.setAttribute('list', 'all-tags');
+    const add = () => {
+      const v = i.value.replace(/^#/, '').trim();
+      if (v && !list.some(o => Query.norm(o) === Query.norm(v))) return save([...list, v]);
+      i.value = '';
+      return null;
+    };
+    i.onkeydown = e => {
+      if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); tags.dataset.focus = '1'; if (!add()) delete tags.dataset.focus; }
+      else if (e.key === 'Backspace' && !i.value && list.length) { tags.dataset.focus = '1'; save(list.slice(0, -1)); }
+    };
+    i.onblur = () => { if (i.isConnected && i.value.trim()) add(); };
+    tags.append(i);
+    if (tags.dataset.focus) { delete tags.dataset.focus; i.focus({ preventScroll: true }); }
+  };
+  const save = list => {
+    const p = userMeta.patch(key, { tags: list });
+    paintTags();
+    p.then(ok => { if (!ok) paintTags(); view.touch(item); });
+    return p;
+  };
+  const known = el('datalist');
+  known.id = 'all-tags';
+  known.innerHTML = allTags(key.split(':')[0]).map(v => `<option value="${esc(v)}">`).join('');
+  box.append(known);
+  paintTags();
+  line(t('Tags'), tags);
+
+  const notes = el('textarea');
+  notes.value = userMeta.get(key).notes || '';
+  notes.maxLength = 4000;
+  notes.rows = 2;
+  notes.placeholder = t('Setup hints, what to try next…');
+  notes.setAttribute('aria-label', t('Notes'));
+  let wait = 0;
+  const keep = () => {
+    clearTimeout(wait);
+    wait = 0;
+    if (notes.value.trim() !== (userMeta.get(key).notes || '')) userMeta.patch(key, { notes: notes.value.trim() });
+  };
+  notes.oninput = () => { clearTimeout(wait); wait = setTimeout(keep, 700); };
+  notes.onblur = keep;
+  line(t('Notes'), notes, true);
+  return box;
+}
+function allTags(kind) {
+  const all = new Map();
+  for (const [k, v] of Object.entries(userMeta.items))
+    if (k.startsWith(kind + ':')) for (const one of v.tags || []) all.set(Query.norm(one), one);
+  return [...all.values()].sort((a, b) => a.localeCompare(b));
+}

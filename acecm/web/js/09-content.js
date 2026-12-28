@@ -215,7 +215,7 @@ function ask(msg, okLabel) {
     // the messages carry newlines and bullets - keep them readable
     body.textContent = String(msg == null ? '' : msg);
     const row = el('div', 'row ask-row');
-    const no = el('button', 'sm', 'Cancel');
+    const no = el('button', 'sm', t('Cancel'));
     const yes = el('button', 'sm primary', okLabel || 'OK');
     let done = false;
     const close = (val) => {
@@ -516,7 +516,7 @@ function collectDropped(dt) {
 }
 
 function refreshOpenPage() {
-  if (_page === 'drive') drivePage();
+  if (_page === 'drive' || _page === 'online') driveAgain();
   else if (_page === 'content') contentPage();
   else if (_page === 'cars') carsPage();
   else if (_page === 'tracks') tracksPage();
@@ -546,6 +546,21 @@ function ingestToast(r) {
   refreshOpenPage();
 }
 
+/* The Install button: the same as dropping the file on the window. */
+function pickInstall() {
+  const inp = el('input');
+  inp.type = 'file';
+  inp.multiple = true;
+  inp.accept = '.acemod,.acemap,.zip,.tar,.kspkg,.json,.tgz';
+  inp.onchange = async () => {
+    const files = [...(inp.files || [])];
+    if (!files.length) return;
+    toast(t('Installing {name}…', { name: files.map(f => f.name).join(', ') }));
+    ingestToast(await uploadDropped(files));
+  };
+  inp.click();
+}
+
 function bindDropAnywhere() {
   const veil = $('#dropveil');
   if (!veil || veil.dataset.bound) return;
@@ -560,9 +575,9 @@ function bindDropAnywhere() {
     e.preventDefault();
     depth++;
     const say = veil.querySelector('div');
-    if (say) say.textContent = _page === 'convert'
+    if (say) say.textContent = t(_page === 'convert'
       ? 'Drop an Assetto Corsa mod .zip to convert it'
-      : 'Drop a car mod or track pack to install';
+      : 'Drop a car mod or track pack to install');
     veil.classList.add('on');
   });
   document.addEventListener('dragover', e => {

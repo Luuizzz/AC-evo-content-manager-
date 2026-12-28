@@ -8,6 +8,8 @@ use crate::paths;
 pub fn defaults() -> Map<String, Value> {
     let v = json!({
         "ui_theme": "",
+        // the UI's language: auto (as Windows), es, en
+        "ui_lang": "auto",
         "direct_launch_refused": false,
         "remote_admin": false,
         "hud_mph": false,

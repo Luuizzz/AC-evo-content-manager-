@@ -1,650 +1,148 @@
-/* Assetto Corsa EVO Content Manager */
+/* ACECM: tokens, base elements and the window shell.
+   Loaded first. redesign.css holds the shared components, skin.css the pages. */
 :root{
-  --bg:#0b0d11; --panel:#12151c; --panel2:#171b24; --line:#232936;
-  --fg:#e8edf5; --dim:#8b95a7; --dim2:#5d6779;
-  --accent:#2ee6c8; --accent2:#1c8f7d; --accent3:#4c8dff;
-  --gold:#ffd166; --red:#ff5c7a;
-  --ok:#3fb950;
-  --r:9px;
+  color-scheme:dark;
+  --side:#131313; --bg:#181818; --panel:#1f1f1f; --panel2:#292929; --panel3:#353535; --well:#101010;
+  --card:var(--panel);
+  --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.15);
+  --fg:#ececec; --dim:#a8a8a8; --dim2:#8a8a8a;
+  --accent:#c4502a; --accent2:#a94322; --accent3:#c4502a; --on-accent:#fff;
+  --ok:#6fae86; --gold:#d6ab5b; --red:#e0736a;
+  --r:6px; --r2:10px;
+  --ease:cubic-bezier(.23,1,.32,1);
+  --ui:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Noto Sans",sans-serif;
+  --display:"Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,"Noto Sans",sans-serif;
+  --body:var(--ui);
+  --mono:"Cascadia Mono",Consolas,ui-monospace,monospace;
+  --gut:28px;
 }
-/* Themes change the ACCENT only. Background, panels, lines and text stay
-   fixed, so no theme can quietly ruin contrast - the worst a bad pick can do
-   is look unfashionable. --accent2 is the pressed/hover shade, --accent3 the
-   second stop of the mark gradient. */
-:root[data-theme="blue"]  {--accent:#4c8dff; --accent2:#2b5fbd; --accent3:#22d3ee}
-:root[data-theme="purple"]{--accent:#a78bfa; --accent2:#6d4fd6; --accent3:#f472b6}
-:root[data-theme="red"]   {--accent:#ff5c7a; --accent2:#c23a55; --accent3:#ff9d6c}
-:root[data-theme="orange"]{--accent:#ff9d47; --accent2:#c26f24; --accent3:#ffd166}
-:root[data-theme="green"] {--accent:#3fb950; --accent2:#2a8137; --accent3:#a3e635}
-:root[data-theme="pink"]  {--accent:#f472b6; --accent2:#be3f86; --accent3:#a78bfa}
-:root[data-theme="amber"] {--accent:#ffd166; --accent2:#c4a03f; --accent3:#ff9d47}
+/* Themes change the accent and nothing else. */
+:root[data-theme="graphite"]{--accent:#e2e2e2; --accent2:#fff; --on-accent:#161616}
+:root[data-theme="red"]     {--accent:#c23b3b; --accent2:#a63030}
+:root[data-theme="green"]   {--accent:#2f7d4f; --accent2:#276a43}
+:root[data-theme="blue"]    {--accent:#3a6fc4; --accent2:#305eaa}
+:root[data-theme="purple"]  {--accent:#7a5bc0; --accent2:#694da9}
+
 *{box-sizing:border-box}
 html,body{height:100%}
-body{
-  margin:0;background:var(--bg);color:var(--fg);
-  font:13.5px/1.55 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif;
-  display:flex;overflow:hidden;
-}
-button,input,select{font:inherit;color:inherit}
+body{margin:0;display:flex;overflow:hidden;background:var(--bg);color:var(--fg);
+  font:13px/1.5 var(--ui);-webkit-font-smoothing:antialiased}
+[hidden]{display:none !important}
+h1,h2,h3,h4{font-family:var(--display);text-wrap:balance}
+a{color:inherit}
+code{font:12px var(--mono);color:var(--fg)}
+::selection{background:rgba(255,255,255,.22)}
+:focus{outline:none}
+:focus-visible{outline:2px solid rgba(255,255,255,.7);outline-offset:1px}
+*{scrollbar-width:thin;scrollbar-color:var(--panel3) transparent}
 
-/* ---------------------------------------------------------------- shell --
-   One centred bar. The old layout stacked a 34px page title, a nav row and a
-   subtitle row: 125px of chrome on every page, and the title was usually the
-   same word as the highlighted nav item directly beneath it. The active
-   section is enough of a title, so the bar is now mark / nav / status, and
-   the ~125px goes back to the content.                                      */
-main{flex:1;min-width:0;display:flex;flex-direction:column}
-header{padding:10px 18px 8px;border-bottom:1px solid var(--line)}
-/* Three grid columns so the nav is centred on the WINDOW, not pushed around
-   by whatever sits either side of it. */
-.bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px}
-.brand{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;
-       text-decoration:none}
-.brand:hover .wordmark{color:var(--fg)}
-.mark{
-  width:17px;height:17px;border-radius:4px;flex:none;
-  background:linear-gradient(135deg,var(--accent),var(--accent3));
-  box-shadow:0 0 16px -4px var(--accent);
-}
-.wordmark{
-  font-size:12px;font-weight:600;letter-spacing:.16em;color:var(--dim);
-  text-transform:uppercase;white-space:nowrap;
-}
-#sections{display:flex;align-items:center;gap:19px;flex-wrap:wrap}
-#sections2{display:flex;align-items:center;gap:13px;flex-wrap:wrap}
-#sections a{
-  color:var(--dim2);text-decoration:none;cursor:pointer;user-select:none;
-  font-size:16.5px;font-weight:400;text-transform:lowercase;letter-spacing:-.1px;
-  padding:4px 2px;border-bottom:2px solid transparent;
-}
-#sections a:hover{color:var(--fg)}
-/* ⚠ The active section stays IN PLACE. Hiding it (which is what Content
-   Manager does) reflows every other word on each click, so the thing you are
-   aiming at moves as you use it - you learn a position, then it is wrong. A
-   fixed row that only changes colour is worth more than the tighter look. */
-#sections a.on{color:var(--fg);border-bottom-color:var(--accent)}
-#sections2 a{
-  color:var(--dim2);text-decoration:none;cursor:pointer;user-select:none;
-  font-size:10px;letter-spacing:.13em;text-transform:uppercase;
-}
-#sections2 a:hover{color:var(--fg)}
-#sections2 a.on{color:var(--accent)}
-header .sub{
-  color:var(--dim2);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;
-}
-header .grow{flex:1}
+/* Controls */
+button,input,select,textarea{font:inherit;color:inherit}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:30px;padding:0 13px;
+  border:1px solid transparent;border-radius:var(--r);background:var(--panel2);color:var(--fg);
+  font-weight:500;line-height:1.2;cursor:pointer;user-select:none;
+  transition:background-color .12s ease,color .12s ease,border-color .12s ease,transform .1s ease-out}
+button:hover{background:var(--panel3)}
+button:active:not(:disabled){transform:scale(.98)}
+button:disabled{opacity:.45;cursor:default}
+button.on{background:var(--panel3)}
+button.sm{min-height:26px;padding:0 10px;font-size:12px}
+button.mini{min-height:22px;padding:0 8px;font-size:12px}
+button.primary{background:var(--accent);color:var(--on-accent);font-weight:600}
+button.primary:hover{background:var(--accent2)}
+/* one coloured button per screen: the small "primary" of a row is only stronger */
+button.sm.primary,button.mini.primary{background:var(--panel3);color:var(--fg)}
+button.sm.primary:hover,button.mini.primary:hover{background:#424242}
+button.ghost{background:none;color:var(--dim)}
+button.ghost:hover{background:var(--panel2);color:var(--fg)}
+button.danger:hover{color:var(--red)}
+button.icon{width:30px;padding:0;flex:none}
+input,select,textarea{width:100%;min-height:30px;padding:5px 10px;background:var(--well);
+  border:1px solid var(--line2);border-radius:var(--r);transition:border-color .12s ease}
+input::placeholder,textarea::placeholder{color:var(--dim2)}
+input:hover,select:hover,textarea:hover{border-color:rgba(255,255,255,.24)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:rgba(255,255,255,.5)}
+input[type=checkbox],input[type=radio]{width:15px;height:15px;min-height:0;margin:0;padding:0;flex:none;
+  accent-color:#d8d8d8;cursor:pointer}
+input[type=range]{padding:0;border:0;background:none;min-height:22px;accent-color:#d8d8d8;cursor:pointer}
+input[type=search]::-webkit-search-cancel-button{display:none}
+select{appearance:none;padding-right:28px;cursor:pointer;text-overflow:ellipsis;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23a8a8a8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 9px center}
+option{background:var(--panel2);color:var(--fg)}
+label.f{display:block;margin-bottom:12px}
+label.f > span{display:block;margin-bottom:5px;color:var(--dim);font-size:12px}
+label.ctl{display:flex;align-items:flex-start;gap:9px;margin:9px 0;cursor:pointer}
+label.ctl input{margin-top:2px}
+details > summary{cursor:pointer;color:var(--dim);user-select:none}
+details > summary:hover{color:var(--fg)}
 
-/* --------------------------------------------------------------- themes --
-   Accent-only themes: everything else (background, panels, lines) stays put,
-   so a theme cannot wreck contrast or legibility. --accent drives the active
-   nav underline, primary buttons and the mark; --accent3 is the second stop
-   of the mark's gradient.                                                   */
-.themebtn{
-  width:16px;height:16px;padding:0;border-radius:50%;flex:none;cursor:pointer;
-  border:1px solid var(--line);
-  background:linear-gradient(135deg,var(--accent),var(--accent3));
-}
-.themebtn:hover{border-color:var(--accent)}
-.thememenu{
-  position:fixed;z-index:80;background:var(--panel2);border:1px solid var(--line);
-  border-radius:var(--r);padding:8px;display:none;gap:8px;flex-wrap:wrap;
-  max-width:210px;box-shadow:0 12px 34px -12px #000;
-}
-/* ⚠ display:flex on the menu itself beat the hidden attribute in WebView2
-   (UA [hidden] is not always !important there). An open class is the
-   actual switch; hidden is a belt. */
-.thememenu.open{display:flex}
-.thememenu[hidden]{display:none !important}
-.thememenu button{
-  width:22px;height:22px;border-radius:50%;padding:0;cursor:pointer;
-  border:2px solid transparent;
-}
-.thememenu button.on{border-color:var(--fg)}
-
-.page{flex:1;overflow:auto;padding:14px 26px 40px}
-
-/* --------------------------------------------------------------- pieces -- */
-.card{
-  background:var(--panel);border:1px solid var(--line);border-radius:12px;
-  padding:15px 16px;margin-bottom:14px;
-}
-.card h2{margin:0 0 10px;font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--dim)}
-.grid{display:grid;gap:12px}
-.g2{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
-.g3{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
-/* Stat tiles wrap to whatever fits, and the LAST ROW STRETCHES to fill
-   the width. A grid leaves the leftovers at one-column width with a
-   hole beside them - six tiles in a four-column grid read as broken
-   rather than as a wrap. */
-/* ⚠ Two things a plain flex row gets wrong here:
-   - a LONE leftover tile stretches the full width and reads as a
-     banner rather than a stat, so cap how far one can grow;
-   - with no bottom margin the block butts straight against the next
-     card and the two look like one broken panel. */
-
-.row{display:flex;align-items:center;gap:10px}
+/* Utilities the pages share */
+.row{display:flex;align-items:center;gap:8px}
 .row.wrap{flex-wrap:wrap}
-.grow{flex:1}
+.grow{flex:1;min-width:0}
 .dim{color:var(--dim)}
-.tiny{font-size:11.5px}
+.tiny{font-size:12px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.g3{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
 
-button{
-  background:var(--panel2);border:1px solid var(--line);border-radius:8px;
-  padding:7px 13px;cursor:pointer;transition:.12s;
-}
-button:hover{border-color:var(--accent2);color:var(--accent)}
-button.primary{background:var(--accent);border-color:var(--accent);color:#04231f;font-weight:600}
-button.primary:hover{filter:brightness(1.08);color:#04231f}
-button.danger:hover{border-color:var(--red);color:var(--red)}
-button:disabled{opacity:.4;cursor:not-allowed}
-button.sm{padding:4px 9px;font-size:12px}
+/* Shell */
+.side{flex:0 0 196px;display:flex;flex-direction:column;background:var(--side);padding:0 10px 12px;overflow-y:auto}
+.brand{display:flex;align-items:center;height:48px;padding:0 10px;cursor:pointer;text-decoration:none;
+  font:600 15px/1 var(--display);flex:none;margin-bottom:8px}
+.side-fill{flex:1;min-height:16px}
+#sections,#sections2{display:flex;flex-direction:column;gap:1px}
+#sections a,#sections2 a{display:flex;align-items:center;gap:11px;height:34px;padding:0 10px;border-radius:var(--r);
+  color:var(--dim);font-weight:500;text-decoration:none;cursor:pointer;user-select:none}
+#sections a svg,#sections2 a svg{flex:none}
+#sections a:hover,#sections2 a:hover{color:var(--fg)}
+#sections a.on,#sections2 a.on{background:var(--panel2);color:var(--fg)}
+.side-stat{margin-top:12px;padding:12px 10px 0;border-top:1px solid var(--line);
+  display:flex;flex-direction:column;gap:6px;color:var(--dim);font-size:12px;line-height:1.3}
+.side-stat:empty{display:none}
+.side-stat .ln{display:flex;align-items:center;gap:9px;min-width:0}
+.side-stat .ln span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-stat i{width:6px;height:6px;border-radius:50%;flex:none;background:var(--panel3)}
+.side-stat i.ok{background:var(--ok)}
+.side-stat i.busy{background:var(--fg)}
+.side-stat i.bad{background:var(--red)}
+.side-stat .ver{color:var(--dim2);padding-left:15px}
+.side-stat .upd-btn{margin-top:4px}
 
-input,select{
-  background:#0e1117;border:1px solid var(--line);border-radius:8px;
-  padding:7px 10px;width:100%;
-}
-input:focus,select:focus{outline:none;border-color:var(--accent2)}
-label.f{display:block;margin-bottom:10px}
-label.f span{display:block;color:var(--dim);font-size:11.5px;margin-bottom:4px}
-label.ctl{display:flex;align-items:flex-start;gap:10px;margin:8px 0;cursor:pointer}
-label.ctl input{width:auto;margin-top:3px;flex:none}
-label.ctl span{color:var(--fg)}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+header{flex:none;border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:24px;height:48px;padding:0 var(--gut)}
+#ttl{margin:0;font:600 15px/1 var(--display);white-space:nowrap}
+#hdr{flex:none}
+.bar > .grow{flex:1 0 0;min-width:0}
+.tabs{display:flex;align-items:stretch;gap:20px;height:100%;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs a,.tabs button{display:flex;align-items:center;gap:6px;flex:none;min-height:0;padding:0;border:0;border-radius:0;
+  background:none;color:var(--dim);font-weight:500;white-space:nowrap;cursor:pointer;user-select:none;
+  box-shadow:inset 0 -2px 0 transparent}
+.tabs a{text-decoration:none}
+.tabs a:hover,.tabs button:hover{background:none;color:var(--fg)}
+.tabs button:active{transform:none}
+.tabs a.on,.tabs button.on{background:none;color:var(--fg);box-shadow:inset 0 -2px 0 var(--fg)}
+.tabs .n{color:var(--dim2);font-weight:400;font-variant-numeric:tabular-nums}
+.tabs :focus-visible{outline-offset:-4px}
+#subnav2{height:36px;padding:0 var(--gut);border-top:1px solid var(--line)}
+.page{flex:1;min-height:0;overflow:auto;padding:20px var(--gut) 40px}
+.page:has(> .lib){padding:0;overflow:hidden}
+.page:has(> .drive){padding-bottom:18px}
 
-.pill{
-  display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:99px;
-  font-size:11px;border:1px solid var(--line);color:var(--dim);
-  white-space:nowrap;flex:none;
+@media (max-width:1100px){
+  :root{--gut:20px}
+  .side{flex-basis:172px}
+  .bar{gap:18px}
 }
-.pill.on{color:var(--ok);border-color:#1d3d28;background:#0f1e14}
-.pill.off{color:var(--dim2)}
-.pill.warn{color:var(--gold);border-color:#3a3117;background:#1d1809}
-.pill.bad{color:var(--red);border-color:#3d1d26;background:#1e0f13}
-.pill.acecm{color:var(--accent);border-color:#164e45;background:#0c2421;margin-left:6px}
-.pill.evo{color:var(--gold);border-color:#3a3117;background:#1d1809;margin-left:6px}
-.pill.roam{color:var(--accent3);border-color:#1f3561;background:#0d1628;margin-left:6px}
-.dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
-
-.stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
-.stat b{display:block;font-size:21px;font-weight:600;letter-spacing:-.4px}
-.stat span{color:var(--dim);font-size:11.5px}
-
-table{width:100%;border-collapse:collapse}
-th{
-  text-align:left;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;
-  color:var(--dim2);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line);
+@media (max-width:760px){
+  .side{flex-basis:52px;padding:0 8px 12px}
+  .brand{padding:0;justify-content:center;font-size:11px}
+  #sections a span,#sections2 a span,.side-stat{display:none}
 }
-td{padding:7px 8px;border-bottom:1px solid #1a1f29}
-tr:last-child td{border-bottom:none}
-tbody tr:hover{background:var(--panel2)}
-
-.list{max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
-.chk{display:flex;align-items:center;gap:9px;padding:6px 11px;cursor:pointer;border-bottom:1px solid #161b23}
-.chk:last-child{border-bottom:none}
-.chk:hover{background:var(--panel2)}
-.chk input{width:auto;margin:0;accent-color:var(--accent)}
-.chk .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.chk .id{color:var(--dim2);font-size:11px;font-family:ui-monospace,monospace}
-
-pre.log{
-  margin:0;background:#0a0c10;border:1px solid var(--line);border-radius:10px;
-  padding:11px 13px;max-height:44vh;overflow:auto;
-  font:11.5px/1.5 ui-monospace,Consolas,monospace;color:#b8c2d4;white-space:pre-wrap;
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-property:opacity,color,background-color !important}
 }
-.empty{color:var(--dim2);padding:22px;text-align:center}
-.err{color:var(--red);background:#1a0e12;border:1px solid #3d1d26;border-radius:9px;padding:9px 12px;margin-bottom:12px}
-#toast{
-  position:fixed;right:18px;bottom:18px;background:var(--panel2);
-  border:1px solid var(--line);border-left:3px solid var(--accent);
-  border-radius:9px;padding:10px 14px;opacity:0;transform:translateY(8px);
-  transition:.18s;pointer-events:none;max-width:380px;
-}
-#toast.show{opacity:1;transform:none}
-#dropveil{
-  display:none;position:fixed;inset:0;z-index:80;
-  background:rgba(8,11,16,.78);
-  align-items:center;justify-content:center;
-  pointer-events:none;
-}
-#dropveil.on{display:flex}
-#dropveil div{
-  border:2px dashed var(--accent);color:var(--accent);
-  border-radius:16px;padding:28px 36px;font-size:16px;font-weight:600;
-  letter-spacing:.02em;background:rgba(12,20,24,.9);
-}
-.chk .lib-act{display:flex;gap:6px;flex:none;flex-wrap:wrap}
-.chk .lib-act button{white-space:nowrap}
-.lib-tabs{margin-bottom:10px}
-
-/* ---------------------------------------------------------- drive home -- */
-/* Two columns: what you are driving (car + track, stacked) on the left, and
-   the session on the right. Three equal columns gave Car and Track a full
-   column each to hold one row apiece.
-   ⚠ align-items:stretch, not start - the left column has to reach the same
-   bottom edge as Session/Assists, otherwise the page trails off into empty
-   space beside a full-height panel. */
-.drive{
-  display:grid;grid-template-columns:1fr 1fr;gap:14px;
-  /* ⚠ the subtraction has to cover EVERYTHING above and below the grid:
-     header + attention banner, the .page padding, and the Single player /
-     Online mode bar. 120px missed the mode bar and left the page scrolling
-     by ~30px - just enough for a scrollbar to appear and nothing useful. */
-  /* ⚠ MEASURED, not guessed. Every constant tried here was wrong at some
-     window size: the chrome above the grid is a header that can carry a
-     banner, plus a mode bar that wraps to two rows when the window narrows.
-     fitDrive() measures the grid's own top edge and writes --drive-h, so the
-     page fits exactly at any size and while resizing. The calc is only the
-     fallback for the frame before the first measurement. */
-  align-items:stretch;
-  height:var(--drive-h, calc(100vh - 155px));
-  min-height:340px;
-}
-.drive-left{display:flex;flex-direction:column;gap:14px;min-width:0}
-/* The two cards share the column's height; the car gets the larger share
-   because it is the thing you are choosing. */
-.drive-left > .card{display:flex;flex-direction:column;margin-bottom:0;min-height:0}
-.drive-left > .card:first-child{flex:1.7 1 0}
-.drive-left > .card:last-child{flex:1 1 0}
-/* The server list lives in the right pane, above Join. It is the tall thing
-   on the page, so it gets the leftover height and a taller window shows more
-   rows rather than a bigger picture.
-
-   ⚠ The cap is viewport-relative, NOT a flex share. Nothing in this column
-   is height-bounded (the page scrolls), so `flex:1` on a 250-row list simply
-   grew the pane to 13000px and took the left column's cards with it. The
-   subtracted 430px is the chrome above and below it: mode bar, pane tabs,
-   direct-connect, filters, Join. */
-.drive-go .pane > .drive-srvbox{
-  display:flex;flex-direction:column;min-height:0;margin-bottom:14px;
-}
-.drive-go .pane > .drive-srvbox .drive-list{
-  flex:1 1 auto;min-height:140px;max-height:none;overflow:auto;
-}
-.drive-go{min-height:0}
-.drive-go .pane{display:flex;flex-direction:column;min-height:0}
-@media (max-width:900px){
-  /* ⚠ one column means the two halves STACK, so pinning the grid to the
-     viewport would crush both into half a screen each. Below this width the
-     page is meant to scroll. */
-  .drive{grid-template-columns:1fr;height:auto;min-height:0}
-  /* ⚠ ...and the cards must stop SHARING a height. Their flex basis of 0
-     only works inside a grid of fixed height; stacked with height:auto it
-     collapsed each card to its title, and the car picture (absolutely
-     positioned inside) spilled over the track card below it. */
-  .drive-left > .card:first-child,
-  .drive-left > .card:last-child{flex:0 0 auto}
-  /* .drive prefix: the column rules below have the same specificity and
-     come later in the file, so without it they win */
-  .drive .drive-left .drive-pick{flex:0 0 auto;aspect-ratio:16/9}
-  .drive .drive-left .drive-pick.empty-pick{aspect-ratio:auto}
-}
-.drive-col{display:flex;flex-direction:column;min-height:0;margin-bottom:0}
-.drive-col .drive-list{flex:1;min-height:200px;max-height:none}
-/* the two mode rows stack; the sub-row is the quieter of the two */
-/* ---- the chosen thing, as a card ---------------------------------------
-   After Content Manager: the car IS the control. A picture big enough to
-   recognise at a glance, its name on a bar across the bottom, and the whole
-   thing opens the picker. The old version was a 88x56 thumbnail beside two
-   lines of text, above a permanently-open list of a hundred rows.          */
-.drive-pick{
-  position:relative;margin-bottom:10px;cursor:pointer;overflow:hidden;
-  background:var(--panel2);border:1px solid var(--line);border-radius:10px;
-  aspect-ratio:16/10;
-}
-/* ⚠ Inside the stacked column the pictures FILL their card rather than
-   dictating its height from an aspect ratio. 16/10 of a half-width column was
-   ~550px each, so car + track alone were two screens; letting them flex means
-   they fill exactly the height the session panel sets and no more. */
-/* ⚠ Cap it. The picture flexes so two stacked cards fill the column in Single
-   player, but in the Online modes the car is the ONLY card, so an uncapped
-   flex made it ~1000px tall: a vast empty box before you pick, and a car
-   cropped top and bottom by object-fit:cover after. */
-/* ⚠ The picture takes the leftover height, and there is no cap on it. With
-   a 460px ceiling a tall card had nowhere to put the rest, so it reserved
-   200px of nothing under the livery line - the gap this replaced. */
-.drive-left .drive-pick{
-  aspect-ratio:auto;flex:1 1 auto;min-height:80px;max-height:none;
-  margin-bottom:0;
-}
-/* nothing to show yet - do not inflate an empty state to fill a column */
-.drive-left .drive-pick.empty-pick{flex:0 0 auto;max-height:none;min-height:0}
-/* the card keeps the column's height; its contents sit at the top of it */
-.drive-left > .card{justify-content:flex-start}
-.drive-pick:hover{border-color:var(--accent2)}
-.drive-pick img{
-  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
-  background:#0c0e11;
-}
-.drive-pick .dp-bar{
-  position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;
-  gap:8px;padding:7px 10px;
-  /* a flat bar loses the name against a light car; the fade keeps it legible
-     whatever the render behind it happens to be */
-  background:linear-gradient(to top,rgba(6,8,11,.94),rgba(6,8,11,.72) 60%,
-                             rgba(6,8,11,0));
-  padding-top:26px;
-}
-.drive-pick b{display:block;font-size:14px;line-height:1.25}
-.drive-pick .dp-sub{color:var(--dim);font-size:11px}
-.drive-pick .dp-kebab{
-  margin-left:auto;flex:none;color:var(--dim);padding:0 2px;font-size:15px;
-  line-height:1;
-}
-.drive-pick:hover .dp-kebab{color:var(--fg)}
-.drive-pick.empty-pick{aspect-ratio:auto;padding:14px 12px}
-.drive-pick.empty-pick .dp-bar{position:static;background:none;padding:0}
-
-/* ⚠ A SERVER is not a car. Its picture is somebody else's track cover, its
-   name is a long line of text with a Discord invite in it, and it carries a
-   player count and an allowed-cars list - all of which wrapped over the photo
-   and read as a mess. Facts belong in a row; only the car gets the tile. */
-.drive-pick.row-pick{
-  aspect-ratio:auto;display:flex;gap:10px;align-items:center;padding:8px;
-  cursor:default;
-}
-.drive-pick.row-pick:hover{border-color:var(--line)}
-.drive-pick.row-pick img{
-  position:static;width:88px;height:56px;border-radius:7px;flex:none;
-}
-.drive-pick.row-pick .dp-bar{
-  position:static;background:none;padding:0;flex:1;min-width:0;
-}
-.drive-pick.row-pick b{font-size:13px}
-
-/* ---- picker overlay ---------------------------------------------------- */
-.pk-veil{
-  position:fixed;inset:0;z-index:60;display:flex;align-items:center;
-  justify-content:center;padding:24px;background:rgba(4,6,9,.72);
-}
-.pk-box{
-  display:flex;flex-direction:column;width:min(560px,100%);
-  max-height:min(760px,90vh);background:var(--panel);
-  border:1px solid var(--line);border-radius:12px;overflow:hidden;
-}
-.pk-head{
-  display:flex;align-items:center;gap:10px;padding:12px 14px;
-  border-bottom:1px solid var(--line);
-}
-.pk-head h3{margin:0;font-size:15px;font-weight:600;flex:1}
-.pk-head input{
-  flex:1;min-width:0;padding:7px 10px;background:var(--panel2);
-  border:1px solid var(--line);border-radius:7px;
-}
-.pk-body{flex:1;min-height:0;overflow:auto}
-.pk-body .drive-list{max-height:none;border:0}
-.pk-x{
-  flex:none;background:none;border:0;color:var(--dim);cursor:pointer;
-  font-size:20px;line-height:1;padding:0 4px;
-}
-.pk-x:hover{color:var(--fg)}
-/* ---- direct connect + favourites --------------------------------------- */
-.drive-direct{margin-bottom:10px}
-.drive-row{
-  display:flex;align-items:center;gap:8px;padding:6px 8px;cursor:pointer;
-  border-bottom:1px solid #161b23;
-}
-.drive-row:hover{background:var(--panel2)}
-.drive-row.on{background:#12241f;box-shadow:inset 2px 0 0 var(--accent)}
-.drive-row .name{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.drive-row .sm{flex:none}
-.drive-row img{
-  width:52px;height:34px;object-fit:cover;border-radius:5px;background:#0c0e11;
-  flex:none;
-}
-.drive-go .go-btn{
-  width:100%;padding:14px 16px;font-size:16px;letter-spacing:.04em;
-  text-transform:uppercase;
-}
-.drive-status{margin-top:12px;min-height:3.2em}
-.drive-go{overflow:auto}
-.drive-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
-.drive-fields .span2{grid-column:1/-1}
-/* two stacked rows: the mode, then the quieter sub-mode + its actions */
-.drive-via{display:flex;flex-direction:column;align-items:flex-start;gap:6px;
-           margin-bottom:12px}
-.drive-via .subrow{padding-left:2px;flex-wrap:wrap}
-.drive-srv-filters{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;
-  margin:6px 0 8px;padding:8px;background:var(--panel2);border:1px solid var(--line);
-  border-radius:8px}
-.drive-srv-filters select{width:auto;min-width:9em;padding:4px 8px}
-.drive-srv-filters .ctl{margin:0;font-size:11.5px;color:var(--dim)}
-.drive-srv-filters .ctl span{color:var(--dim)}
-
-/* ------------------------------------------------- master-detail (cars) --
-   A dense list on the left, one item's detail on the right. The list scrolls
-   on its own so the detail pane stays put while you hunt through it - a page
-   that scrolls as one unit loses the picture the moment the list gets long. */
-.split{display:grid;grid-template-columns:minmax(240px,320px) 1fr;gap:26px;
-  align-items:start}
-.split-list{position:sticky;top:0;max-height:calc(100vh - 150px);
-  display:flex;flex-direction:column;min-width:0}
-.split-detail{min-width:0}
-.filterbar{display:flex;flex-direction:column;gap:8px;padding-bottom:8px}
-.filterbar input{
-  background:transparent;border:none;border-bottom:1px solid var(--line);
-  padding:6px 0;color:var(--fg);outline:none;
-}
-.filterbar input:focus{border-bottom-color:var(--accent)}
-.chips{display:flex;gap:14px}
-.chip{
-  color:var(--dim2);cursor:pointer;user-select:none;
-  font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;
-}
-.chip:hover{color:var(--fg)}
-.chip.on{color:var(--accent)}
-.rows{overflow:auto;flex:1;margin:0 -4px}
-.rowhead{
-  color:var(--dim2);font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;
-  padding:12px 4px 4px;position:sticky;top:0;background:var(--bg);
-}
-.rowitem{
-  display:flex;align-items:baseline;gap:8px;padding:4px;cursor:pointer;
-  color:var(--fg);text-decoration:none;font-size:12.5px;
-}
-.rowitem:hover{background:var(--panel2)}
-.rowitem.on{color:var(--accent)}
-.rowitem .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;
-  white-space:nowrap}
-.rowitem .id{color:var(--dim2);font-size:10.5px}
-.rowitem .tag{
-  color:var(--dim2);font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;
-}
-.dhead{margin-bottom:12px}
-.dbrand{color:var(--dim2);font-size:10.5px;letter-spacing:.16em;
-  text-transform:uppercase}
-.dname{margin:2px 0 2px;font-size:26px;font-weight:200;letter-spacing:-.4px}
-.dshot{
-  background:var(--panel);border:1px solid var(--line);margin-bottom:12px;
-  min-height:150px;display:flex;align-items:center;justify-content:center;
-}
-/* ⚠ Never scale a render UP. width:100% blew a 480px thumbnail across the
-   whole pane and made every car look blurry; the big render is 1440px, so it
-   fills normal widths and is downscaled (crisp) rather than stretched. */
-.dshot img{max-width:100%;height:auto;display:block;margin:0 auto}
-
-/* ------------------------------------------------------------ attention --
-   Problems, on every page. Takes no room at all when there is nothing wrong,
-   so it can sit above the content permanently without stealing space. */
-#attention:empty{display:none}
-#attention{padding:0 26px;margin-bottom:2px}
-#attention .err,#attention .warn{margin-bottom:6px;padding:7px 12px;font-size:12.5px}
-#attention b{margin-right:6px}
-/* ⚠ There was never a block-level .warn - only .pill.warn - so every warning
-   box in the app (attention items, the old update banner) rendered as plain
-   unstyled text and read as body copy rather than as a warning. */
-.warn{
-  color:var(--gold);background:#1d1809;border:1px solid #3a3117;
-  border-radius:9px;padding:9px 12px;margin-bottom:12px;
-}
-
-/* ------------------------------------------------------- drop progress --
-   A dropped track can be a gigabyte. Sits above everything, bottom-centre,
-   so it is visible whatever page you are on and whatever is scrolled. */
-#dropprog{
-  position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(10px);
-  min-width:min(520px,90vw);background:var(--panel2);border:1px solid var(--line);
-  border-radius:10px;padding:12px 16px;z-index:90;
-  opacity:0;pointer-events:none;transition:.18s;
-}
-#dropprog.on{opacity:1;transform:translateX(-50%)}
-#dropprog .dp-what{font-size:13px;margin-bottom:8px}
-#dropprog .dp-track{
-  height:4px;background:var(--line);border-radius:99px;overflow:hidden;
-}
-#dropprog .dp-bar{
-  height:100%;width:0;background:var(--accent);border-radius:99px;
-  transition:width .2s linear;
-}
-/* no byte count from the server side, so the bar moves instead of lying
-   about a percentage */
-#dropprog .dp-bar.indet{
-  width:100%;transition:none;
-  background:linear-gradient(90deg,var(--line) 0%,var(--accent) 50%,var(--line) 100%);
-  background-size:200% 100%;animation:dpslide 1.1s linear infinite;
-}
-@keyframes dpslide{from{background-position:200% 0}to{background-position:-200% 0}}
-#dropprog .dp-detail{margin-top:6px}
-
-/* ------------------------------------------------------------- livery --
-   Collapsed by default: the colour is a detail, not the reason you opened
-   Drive, and thirteen of them listed under every car pushes the track and
-   session columns off screen. */
-.livery-head{
-  display:flex;align-items:baseline;gap:7px;cursor:pointer;user-select:none;
-  padding:5px 0;color:var(--dim);font-size:11.5px;
-}
-.livery-head:hover{color:var(--fg)}
-/* Headline car numbers under the picture. A quiet strip of chips, not a
-   table: it is context for the car you already chose, so it must not compete
-   with the name bar above it or the livery control below. */
-.car-specs{
-  /* ⚠ A fixed grid, not free-flowing pills. Wrapping chips re-flowed into a
-     different number of rows for every car, so the card's height jumped as
-     you moved through the list. Columns keep it the same block every time. */
-  display:grid;grid-template-columns:repeat(auto-fit, minmax(78px, 1fr));
-  gap:4px;margin-top:8px;
-}
-.car-specs .spec{
-  display:flex;flex-direction:column;gap:1px;min-width:0;
-  padding:4px 7px;border:1px solid var(--line);border-radius:7px;
-  background:var(--panel2);color:var(--fg);font-size:11.5px;
-  line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-.car-specs .spec b{
-  color:var(--dim2);font-weight:600;text-transform:uppercase;
-  letter-spacing:.05em;font-size:8.5px;
-}
-.car-specs:empty{display:none}
-
-/* Our own confirmation dialog - see ask() in app.js. The embedded webview
-   silently refuses window.confirm(), so this is a real element instead. */
-.ask-box{max-width:520px;padding:18px 18px 14px}
-.ask-msg{
-  white-space:pre-wrap;line-height:1.45;font-size:13.5px;color:var(--fg);
-  max-height:52vh;overflow:auto;
-}
-.ask-row{justify-content:flex-end;gap:8px;margin-top:14px}
-
-/* Single player penalties, at the foot of the Assists pane. Set apart from
-   the assist grid above it: same screen, different thing - it edits the
-   game's content rather than your profile. */
-.sp-pen{
-  margin-top:14px;padding-top:12px;border-top:1px solid var(--line);
-  display:flex;flex-direction:column;gap:6px;align-items:flex-start;
-}
-.sp-pen-head{display:flex;align-items:baseline;gap:8px}
-
-.livery-row{
-  display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;
-  color:var(--dim2);
-}
-.livery-lab{flex:none;text-transform:uppercase;letter-spacing:.06em;font-size:10.5px}
-.livery-row select{flex:0 1 200px;text-transform:capitalize}
-.livery-note{flex:1;min-width:0}
-
-.livery-none{cursor:default;color:var(--dim2)}
-.livery-none:hover{color:var(--dim2)}
-
-/* Drive list: one row per car, variants tucked underneath. */
-.drive-count{
-  color:var(--dim2);font-size:10.5px;padding:1px 6px;border:1px solid var(--line);
-  border-radius:99px;
-}
-.drive-caret{color:var(--dim2);font-size:9px;margin-left:6px}
-.drive-kids{display:none}
-.drive-kids.on{display:block}
-.drive-row.drive-variant{padding-left:34px;background:rgba(0,0,0,.15)}
-
-/* ------------------------------------------------------------- assists --
-   Assists is a pane beside Session, not a fold-out under it: it is something
-   you set, not something you scroll past. */
-.panetabs{display:flex;gap:6px;margin:-2px 0 12px}
-.pane{min-width:0}
-.assists-note{margin-bottom:10px;line-height:1.45}
-.assists-body{padding-top:0}
-.assists-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
-.assists-grid label.f span{font-size:11px}
-
-.pk-box.pk-wide{
-  width:min(720px,100%);
-  max-height:min(92vh,920px);
-  height:min(92vh,920px);
-}
-
-/* ------------------------------------------------------------ live UI --
-   The activity strip (every page) and the Join/Start checklist (Drive).
-   Both are painted from the one live feed in app.js.                     */
-button.mini{padding:2px 8px;font-size:11.5px;border-radius:6px}
-button.ghost{background:transparent;border-color:transparent;color:var(--dim)}
-button.ghost:hover{color:var(--fg);border-color:var(--line)}
-
-#activity{display:flex;flex-wrap:wrap;gap:6px;padding:6px 26px 0}
-#activity[hidden]{display:none}
-.act{display:inline-flex;align-items:center;gap:7px;padding:3px 6px 3px 10px;
-  border:1px solid var(--line);border-radius:999px;background:var(--panel);
-  font-size:12px;color:var(--dim);max-width:100%}
-.act.link{cursor:pointer}
-.act.link:hover{border-color:var(--accent2);color:var(--fg)}
-.act .acttext{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.act .actdot{width:7px;height:7px;border-radius:50%;background:var(--dim2);flex:none}
-.act.busy .actdot{background:var(--accent);animation:actpulse 1.2s ease-in-out infinite}
-.act.ok .actdot{background:var(--ok)}
-.act.warn{color:var(--gold);border-color:#3a3117}
-.act.warn .actdot{background:var(--gold)}
-.act.bad{color:var(--red);border-color:#3d1d26}
-.act.bad .actdot{background:var(--red)}
-@keyframes actpulse{0%,100%{opacity:1}50%{opacity:.25}}
-
-.jobsteps{margin-top:12px;padding:10px 12px;border:1px solid var(--line);
-  border-radius:var(--r);background:var(--panel2)}
-.jobsteps[hidden]{display:none}
-.jobhead{display:flex;justify-content:space-between;align-items:baseline;
-  margin-bottom:6px}
-.jobstep{display:grid;grid-template-columns:18px 1fr auto;gap:8px;
-  align-items:baseline;padding:2px 0;font-size:12.5px}
-.jobstep .jobicon{text-align:center;font-weight:700}
-.jobstep .jobtime{color:var(--dim2);font-variant-numeric:tabular-nums}
-.jobstep.done .jobicon{color:var(--ok)}
-.jobstep.done .joblabel{color:var(--dim)}
-.jobstep.now .joblabel{color:var(--fg);font-weight:600}
-.jobstep.now .jobicon::before{content:"";display:inline-block;width:9px;
-  height:9px;border-radius:50%;border:2px solid var(--accent);
-  border-right-color:transparent;animation:jobspin .8s linear infinite}
-.jobstep.slow .jobtime{color:var(--gold)}
-.jobstep.bad .jobicon,.jobstep.bad .joblabel{color:var(--red)}
-.jobstep.stop .jobicon{color:var(--dim)}
-.jobstep.todo{color:var(--dim2)}
-.jobstep.todo .jobicon::before{content:"○"}
-@keyframes jobspin{to{transform:rotate(360deg)}}
-.jobnote{margin-top:8px;font-size:12.5px;color:var(--dim)}
-.jobnote.ok{color:var(--ok)}
-.jobnote.warn{color:var(--gold)}
-.jobnote.bad{color:var(--red)}
-.jobbtns{margin-top:8px;gap:6px}
-
-/* ---- sub-tabs: the pages inside the current section ------------------- */
-#subnav{display:flex;justify-content:center;gap:4px;margin-top:8px;flex-wrap:wrap}
-#subnav[hidden]{display:none}
-#subnav a{color:var(--dim);cursor:pointer;user-select:none;font-size:12.5px;
-  padding:3px 11px;border-radius:999px;border:1px solid transparent}
-#subnav a:hover{color:var(--fg);border-color:var(--line)}
-#subnav a.on{color:var(--fg);background:var(--panel2);border-color:var(--line)}

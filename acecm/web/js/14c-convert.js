@@ -69,43 +69,41 @@ function cvCss() {
   s.id = 'cv-css';
   s.textContent = `
   .cv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;max-height:46vh;overflow:auto;padding:2px}
-  .cv-card{border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer;background:rgba(255,255,255,.02);transition:border-color .12s}
+  .cv-card{border:1px solid transparent;border-radius:6px;overflow:hidden;cursor:pointer;background:rgba(255,255,255,.02);transition:border-color .12s}
   .cv-card:hover{border-color:var(--dim)}
-  .cv-card.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+  .cv-card.on{border-color:var(--fg);box-shadow:0 0 0 1px var(--fg)}
   .cv-card.locked{opacity:.55;cursor:not-allowed}
   .cv-grid.tracks .cv-card.locked{cursor:pointer}
   .cv-img{aspect-ratio:16/9;background:#0006 center/cover no-repeat;position:relative;overflow:hidden}
   .cv-img > img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
   .cv-tag{z-index:1}
-  .cv-tag{position:absolute;top:6px;left:6px;font-size:10.5px;padding:2px 6px;border-radius:4px;background:#000a}
-  .cv-tag.ok{color:var(--accent)} .cv-tag.bad{color:var(--red)}
-  .cv-add{position:absolute;z-index:1;top:6px;right:6px;width:24px;height:24px;padding:0;border-radius:12px;border:1px solid var(--line);
+  .cv-tag{position:absolute;top:6px;left:6px;font-size:12px;padding:2px 6px;border-radius:4px;background:#000c}
+  .cv-tag.ok{color:var(--ok)} .cv-tag.bad{color:var(--red)}
+  .cv-add{position:absolute;z-index:1;top:6px;right:6px;width:24px;height:24px;min-height:0;padding:0;border-radius:12px;border:1px solid var(--line);
     background:#000a;color:inherit;font-size:14px;line-height:1;cursor:pointer;opacity:0;transition:opacity .12s}
   .cv-card:hover .cv-add,.cv-add:focus-visible,.cv-add.in{opacity:1}
-  .cv-add:hover,.cv-add.in{border-color:var(--accent);color:var(--accent)}
+  .cv-add:hover,.cv-add.in{border-color:var(--fg);color:var(--fg)}
   .cv-queue{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px}
   .cv-queue > div{display:flex;gap:10px;align-items:center;padding:6px 10px;font-size:12px;border-bottom:1px solid var(--line)}
   .cv-queue > div:last-child{border-bottom:none}
   .cv-queue .n{flex:1;min-width:0}
   .cv-queue .n b,.cv-queue .n span{display:block;overflow:hidden;text-overflow:ellipsis}
-  .cv-queue .s{color:var(--dim);white-space:nowrap} .cv-queue .s.done,.cv-queue .s.running{color:var(--accent)} .cv-queue .s.error{color:var(--red)}
+  .cv-queue .s{color:var(--dim);white-space:nowrap} .cv-queue .s.done{color:var(--ok)} .cv-queue .s.running{color:var(--fg)} .cv-queue .s.error{color:var(--red)}
   .cv-meta{padding:7px 9px}
-  .cv-meta b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .cv-meta span{font-size:11px;color:var(--dim)}
-  .cv-chip{border:1px solid var(--line);border-radius:14px;padding:3px 10px;font-size:11.5px;cursor:pointer;background:none;color:inherit}
-  .cv-chip.on{border-color:var(--accent);color:var(--accent)}
+  .cv-meta b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cv-meta span{font-size:12px;color:var(--dim)}
   .cv-lays{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:10px}
   .cv-lays > .tiny{flex-basis:100%}
   .cv-lay{display:inline-flex;align-items:center;gap:6px}
-  .cv-lay input{width:auto;margin:0;padding:0;accent-color:var(--accent);cursor:pointer;flex:none}
+  .cv-lay input{width:auto;margin:0;padding:0;cursor:pointer;flex:none}
   .cv-lay.off .cv-chip{opacity:.5}
   .cv-opts label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
   .cv-opts label[hidden]{display:none}
-  .cv-opts input{width:auto;margin:0;padding:0;accent-color:var(--accent);flex:none}
+  .cv-opts input{width:auto;margin:0;padding:0;flex:none}
   .cv-hero{display:flex;gap:16px;align-items:center}
   .cv-hero .cv-img{width:240px;flex:none;border-radius:8px}
-  .cv-bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:10px 0 6px}
-  .cv-bar > div{height:100%;width:0;background:var(--accent);transition:width .5s}
+  .cv-bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin:10px 0 6px}
+  .cv-bar > div{height:100%;width:0;background:var(--fg);transition:width .5s}
   .cv-big{font-size:14px;padding:9px 22px}
   details.cv-adv summary{cursor:pointer;color:var(--dim);font-size:12px;margin-top:4px}
   .cv-banner{padding:10px 12px;border-radius:8px;border:1px solid var(--red);margin-bottom:10px}
@@ -113,7 +111,7 @@ function cvCss() {
   .cv-note{padding:8px 12px;border-radius:8px;border:1px solid var(--line);margin:8px 0;font-size:12px}
   .cv-note label{display:block;margin-top:4px}
   .cv-check{margin-top:8px;font-size:12px}
-  .cv-check .bad{color:var(--red)} .cv-check .ok{color:var(--accent)}
+  .cv-check .bad{color:var(--red)} .cv-check .ok{color:var(--ok)}
   .cv-check ul{margin:4px 0 0 18px;padding:0;max-height:9em;overflow:auto}
   .cv-tdet{margin-top:14px;display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:14px}
   .cv-tdet .cv-map{width:220px;aspect-ratio:1;border-radius:8px;background:#0006 center/contain no-repeat;border:1px solid var(--line)}
@@ -124,7 +122,7 @@ function cvCss() {
   .cv-files div{display:flex;gap:8px;align-items:center;padding:4px 8px;font-size:11.5px;border-bottom:1px solid var(--line)}
   .cv-files div:last-child{border-bottom:none}
   .cv-files .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .cv-files .lock{color:var(--red)} .cv-files .open{color:var(--accent)}
+  .cv-files .lock{color:var(--red)} .cv-files .open{color:var(--ok)}
   .cv-src{display:flex;gap:6px;align-items:center;margin-top:10px}
   .cv-src input{flex:1}
   @media (max-width:760px){.cv-tdet{grid-template-columns:1fr}}
@@ -233,6 +231,7 @@ async function convertPage() {
   pc.innerHTML = '<h2>1 · Pick a ' + noun + '</h2>';
   const bar = el('div', 'row wrap');
   const filt = el('input');
+  filt.type = 'search';
   filt.placeholder = 'Search by name, brand or folder…';
   filt.value = cvFilter;
   filt.style.width = '300px';
@@ -439,12 +438,12 @@ async function convertPage() {
     i.title = hint;
     inputs[k] = i;
     const mark = el('div', '', ok ? '✓' : '✗');
-    mark.style.color = ok ? 'var(--accent)' : 'var(--red)';
+    mark.style.color = ok ? 'var(--ok)' : 'var(--red)';
     sg.append(el('div', 'tiny', esc(label)), i, mark);
   }
   const row3 = (label, text, ok) => {
     const mark = el('div', '', ok ? '✓' : '✗');
-    mark.style.color = ok ? 'var(--accent)' : 'var(--red)';
+    mark.style.color = ok ? 'var(--ok)' : 'var(--red)';
     sg.append(el('div', 'tiny', esc(label)), el('div', 'tiny dim', text), mark);
   };
   {
@@ -455,7 +454,7 @@ async function convertPage() {
     i.title = 'The Assetto Corsa EVO install folder (the one holding content.kspkg). Same setting as in Settings.';
     inputs.game_dir = i;
     const mark = el('div', '', have.game_content ? '✓' : '✗');
-    mark.style.color = have.game_content ? 'var(--accent)' : 'var(--red)';
+    mark.style.color = have.game_content ? 'var(--ok)' : 'var(--red)';
     sg.append(el('div', 'tiny', 'EVO game folder'), i, mark);
   }
   row3('Converter', esc(have.aceconv ? ('aceconv' + (info.converter_rev ? ' ' + info.converter_rev : '') + ' · ' + (info.threads_why || '')) : 'missing from this build'), have.aceconv);
@@ -841,7 +840,7 @@ async function convertPage() {
       const checking = lines.some(l => l.startsWith('ACECM: checking'));
       const what = String(s.car).startsWith('track:') ? 'track' : 'car';
       fill.style.width = (checking ? 98 : Math.min(95, s.secs / est(String(s.car).replace(/^track:/, '')) * 100)).toFixed(0) + '%';
-      fill.style.background = 'var(--accent)';
+      fill.style.background = 'var(--fg)';
       pword.innerHTML = esc(checking ? 'Checking the result' : snd ? 'Preparing the sound template from your game (first time only)'
         : prep ? 'Preparing the donor car from your game (first time only)' : 'Converting the ' + what + (mine && s.car.replace(/^track:/, '') === cvPick ? '' : ' ' + s.car.replace(/^track:/, ''))) + '…';
       ptime.textContent = s.secs.toFixed(0) + ' s';

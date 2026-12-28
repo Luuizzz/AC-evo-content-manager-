@@ -62,6 +62,7 @@ pub mod startpatch;
 pub mod installer;
 pub mod overview;
 pub mod updater;
+pub mod userdata;
 pub mod startup;
 pub mod paths;
 pub mod pb;

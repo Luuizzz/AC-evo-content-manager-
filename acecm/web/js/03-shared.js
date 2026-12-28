@@ -5,9 +5,9 @@
    enum names, read as words. Anything already mixed-case is left alone. */
 function enumLabel(s) {
   s = String(s);
-  if (s !== s.toUpperCase()) return s.replace(/_/g, ' ');
+  if (s !== s.toUpperCase()) return t(s.replace(/_/g, ' '));
   const w = s.replace(/_/g, ' ').toLowerCase();
-  return w.charAt(0).toUpperCase() + w.slice(1);
+  return t(w.charAt(0).toUpperCase() + w.slice(1));
 }
 
 /* ---- what needs attention ----------------------------------------------
@@ -31,7 +31,7 @@ async function refreshAttention() {
   host.innerHTML = '';
   att.forEach(a => {
     const box = el('div', a.level === 'bad' ? 'err' : 'warn');
-    box.innerHTML = '<b>' + esc(a.what) + '</b> ' + esc(a.do);
+    box.innerHTML = '<b>' + esc(t(a.what)) + '</b> ' + esc(t(a.do));
     host.append(box);
   });
 }

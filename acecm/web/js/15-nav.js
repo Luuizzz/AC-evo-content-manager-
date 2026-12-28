@@ -1,83 +1,63 @@
 /* ACECM UI - nav. One of the ordered classic scripts listed in
    index.html; they share one global scope (see 01-core.js). */
 /* ----------------------------------------------------------------- nav --- */
+/* page: [title, function]. The names are what #links and bookmarks say. */
 const PAGES = {
-  home: ['Home', 'Pick up where you left off', homePage],
-  drive: ['Play', 'Single player or a server — same car picker', drivePage],
-  servers: ['Servers', 'Create, configure and run dedicated servers', serversPage],
-  cars: ['Cars', 'What the dedicated server can actually load', carsPage],
-  tracks: ['Tracks', 'Layouts available to host', tracksPage],
-  content: ['Content', 'Install, export and manage cars and tracks', contentPage],
-  backend: ['Backend', 'Host through our own lobby', backendPage],
-  gamesettings: ['Game settings', 'FFB, graphics, audio and bindings', gameSettingsPage],
-  logs: ['Logs', 'What ACECM did, and every error in full', logsPage],
-  settings: ['Settings', 'Paths and ports', settingsPage],
-  convert: ['Convert', 'Assetto Corsa cars and tracks into EVO mods', convertPage],
-  maps: ['Track editor', 'Make your own maps and change the ones you have', mapsPage],
-  // evoview's driving mode (14d-evoview.js): its own section, not on Home
-  evodrive: ['evoview', 'Drive evoview on any track, with any car', evoDrivePage],
-  evoonline: ['evoview online', 'Host and join evoview servers: AC1 and EVO cars and tracks', evoOnlinePage],
-  evocontrols: ['evoview controls', 'Wheel, buttons, force feedback and keys', evoControlsPage],
-  evographics: ['evoview graphics', 'Upscaler, sharpening, blur and head movement', evoGraphicsPage],
-  evoreplays: ['evoview replays', 'Watch the game’s replays in evoview', evoReplaysPage],
+  drive: ['Drive', drivePage],
+  cars: ['Cars', carsPage],
+  tracks: ['Tracks', tracksPage],
+  online: ['Online', onlinePage],
+  servers: ['Online', serversPage],
+  evoreplays: ['Replays', evoReplaysPage],
+  convert: ['Workshop', convertPage],
+  maps: ['Workshop', mapsPage],
+  content: ['Workshop', contentPage],
+  evodrive: ['Workshop', evoDrivePage],
+  evoonline: ['Workshop', evoOnlinePage],
+  evocontrols: ['Workshop', evoControlsPage],
+  evographics: ['Workshop', evoGraphicsPage],
+  settings: ['Settings', settingsPage],
+  gamesettings: ['Settings', gameSettingsPage],
+  backend: ['Settings', backendPage],
+  logs: ['Settings', logsPage],
 };
-/* ---- sections: what you are doing, not how it works ----------------------
-   The bar used to list pages - Drive, Servers, Cars, Tracks, Content, with
-   Backend and Logs tucked into Settings. It is grouped by task now: Play,
-   Host, Content, with Settings and Diagnostics small on the right. A section
-   with more than one page gets a sub-tab row. Page names (and so #links and
-   saved bookmarks) are unchanged.                                          */
+/* ---- sections: the things you have, then the tools ----------------------
+   Above, what you use to drive: Drive itself, cars, tracks, other people and
+   what you recorded. Below, what you do now and then. A section with more
+   than one page shows them as tabs; one of those may hold pages of its own. */
 const SECTIONS = [
-  { id: 'home', label: 'Home', pages: [['home', 'Home']] },
-  { id: 'play', label: 'Play', pages: [['drive', 'Play']] },
-  { id: 'host', label: 'Host', pages: [['servers', 'Servers']] },
-  { id: 'garage', label: 'Garage', pages: [['cars', 'Cars']] },
-  { id: 'content', label: 'Content', pages: [['content', 'Install & share'],
-                                             ['tracks', 'Tracks']] },
-  { id: 'convert', label: 'Convert', pages: [['convert', 'Cars & tracks']] },
-  { id: 'maps', label: 'Track editor', pages: [['maps', 'Your maps']] },
-  { id: 'evoview', label: 'evoview', pages: [['evodrive', 'Drive'], ['evoonline', 'Online'],
-                                             ['evocontrols', 'Controls'],
-                                             ['evographics', 'Graphics'],
-                                             ['evoreplays', 'Replays']] },
+  { id: 'drive', label: 'Drive', pages: [['drive', 'Drive']] },
+  { id: 'cars', label: 'Cars', pages: [['cars', 'Cars']], install: true },
+  { id: 'tracks', label: 'Tracks', pages: [['tracks', 'Tracks']], install: true },
+  { id: 'online', label: 'Online', pages: [['online', 'Join'], ['servers', 'My servers']] },
+  { id: 'replays', label: 'Replays', pages: [['evoreplays', 'Replays']] },
 ];
-/* Sidebar icons: inline stroke SVG, no icon font or image to load. */
-const _ico = d => '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" '
-  + 'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
-  + 'stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
-const SECTION_ICON = {
-  home: _ico('<path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/>'),
-  play: _ico('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>'
-    + '<path d="M12 14.5V21M9.6 11.2 3.5 9.5M14.4 11.2l6.1-1.7"/>'),
-  host: _ico('<rect x="3" y="4" width="18" height="7" rx="2"/>'
-    + '<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>'),
-  garage: _ico('<path d="M3 15l2.2-5.5A2 2 0 0 1 7.1 8h9.8a2 2 0 0 1 1.9 1.5L21 15v3H3z"/>'
-    + '<circle cx="7.5" cy="18" r="1.6"/><circle cx="16.5" cy="18" r="1.6"/>'),
-  content: _ico('<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>'),
-  settings: _ico('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/>'
-    + '<circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
-  convert: _ico('<path d="M4 7h12l-3-3M20 17H8l3 3"/>'),
-  // a road winding to a flag
-  maps: _ico('<path d="M5 21c0-5 9-4 9-9s-6-4-6-8"/><path d="M15 21V11l5 2.5-5 2.5"/>'),
-  // a gauge: evoview is where you drive
-  evoview: _ico('<path d="M4.5 17.5a8.5 8.5 0 1 1 15 0"/><path d="M12 14l4.5-5"/>'
-    + '<circle cx="12" cy="14" r="1.6"/><path d="M7.5 8.5 8.6 9.6M12 5.5V7"/>'),
-  diagnostics: _ico('<path d="M3 12h4l3-8 4 16 3-8h4"/>'),
-};
 const SIDE_SECTIONS = [
-  { id: 'settings', label: 'Settings', pages: [['settings', 'Settings'],
-                                               ['gamesettings', 'Game settings']] },
-  // the lobby proxy is plumbing: it lives here, and the activity strip
-  // speaks up on every page when it is actually down
-  { id: 'diagnostics', label: 'Diagnostics', pages: [['backend', 'Lobby proxy'],
-                                                     ['logs', 'Logs']] },
+  { id: 'workshop', label: 'Workshop', pages: [['convert', 'Convert'], ['maps', 'Track editor'],
+    ['content', 'Mods and sharing'],
+    ['evodrive', 'evoview', [['evodrive', 'Drive'], ['evoonline', 'evoview servers'],
+                             ['evocontrols', 'Controls'], ['evographics', 'Graphics']]]] },
+  { id: 'settings', label: 'Settings', pages: [['settings', 'ACECM'], ['gamesettings', 'Game'],
+                                               ['backend', 'Lobby proxy'], ['logs', 'Log']] },
 ];
-// friendly aliases for links people type or share
-const PAGE_ALIAS = { play: 'drive', host: 'servers', diagnostics: 'backend',
-                     garage: 'cars', evoview: 'evodrive' };
+const _ico = d => icon(d, 18);
+const SECTION_ICON = {
+  drive: _ico('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 14.2v6.2M9.9 11.4 3.8 9.7M14.1 11.4l6.1-1.7"/>'),
+  cars: _ico(ICON.car),
+  tracks: _ico('<path d="M7 19.5h9.5a4 4 0 0 0 0-8H10a2.7 2.7 0 0 1 0-5.4h6"/><circle cx="5" cy="19.5" r="1.7"/><circle cx="18" cy="6.1" r="1.7"/>'),
+  online: _ico('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.5 3.6 5.2 3.6 8.5s-1 6-3.6 8.5c-2.6-2.5-3.6-5.2-3.6-8.5s1-6 3.6-8.5z"/>'),
+  replays: _ico('<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5L4.5 8.7"/><path d="M4.5 4.5v4.2h4.2"/><path d="m10.5 9.3 4.3 2.7-4.3 2.7z"/>'),
+  workshop: _ico('<path d="M14.5 6.7a3.9 3.9 0 0 1 5-2.5l-2.3 2.3.3 2 2 .3 2.3-2.3"/><path d="M21.8 6.5a4 4 0 0 1-5.5 4.7l-8 8a2.05 2.05 0 0 1-2.9-2.9l8-8a4 4 0 0 1 1.1-1.6" />'),
+  settings: _ico('<path d="M4 7h9M18 7h2M4 12h2M11 12h9M4 17h8M17 17h3"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="8.5" cy="12" r="2.2"/><circle cx="14.5" cy="17" r="2.2"/>'),
+};
+/* Names pages had before, and the ones people type. Old links keep working. */
+const PAGE_ALIAS = { home: 'drive', play: 'drive', garage: 'cars', host: 'servers', join: 'online',
+                     replays: 'evoreplays', workshop: 'convert', mods: 'content', evoview: 'evodrive',
+                     diagnostics: 'backend', log: 'logs' };
+const subPages = p => p[2] || [p];
 function sectionOf(page) {
   return [...SECTIONS, ...SIDE_SECTIONS].find(sec =>
-    sec.pages.some(([n]) => n === page)) || SECTIONS[0];
+    sec.pages.some(p => subPages(p).some(([n]) => n === page))) || SECTIONS[0];
 }
 // the page you were last on inside each section, so clicking Content takes
 // you back to Cars if that is where you were
@@ -206,7 +186,7 @@ function bufferBegin() {
   // laid out for real (so pages that measure themselves get real sizes),
   // just not visible or clickable until it is ready
   neu.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;`
-    + `width:${r.width}px;visibility:hidden;pointer-events:none;z-index:-1`;
+    + `width:${r.width}px;height:${r.height}px;visibility:hidden;pointer-events:none;z-index:-1`;
   old.id = 'page-old';
   old.after(neu);
   // ⚠ old.scrollTop, not scroller(): #page is already the NEW node here
@@ -302,7 +282,7 @@ function keepPlace(name, fn) {
         // header and nav still say Dashboard, so it reads as a blank page
         // rather than as the wrong page. Repaint what was actually asked for.
         const spec = PAGES[_wanted];
-        if (spec) { const again = spec[2]; setTimeout(() => again(), 0); }
+        if (spec) { const again = spec[1]; setTimeout(() => again(), 0); }
       } else {
         _page = name;
         requestAnimationFrame(() => {
@@ -314,9 +294,9 @@ function keepPlace(name, fn) {
   return wrapped;
 }
 Object.entries(PAGES).forEach(([name, spec]) => {
-  const orig = spec[2];
+  const orig = spec[1];
   const wrapped = keepPlace(name, orig);
-  spec[2] = wrapped;
+  spec[1] = wrapped;
   // pages call themselves by name after an action, so rebind the global too -
   // otherwise only navigation would be covered and the common case would not
   if (orig.name) window[orig.name] = wrapped;
@@ -328,10 +308,13 @@ function go(name) {
   // page-level live subscriptions belong to the page being left
   livePageClear();
   if (name !== 'servers') stopAllLogFollows();
-  _wanted = PAGES[name] ? name : 'home';
-  const [title, sub, fn] = PAGES[name] || PAGES.home;
-  $('#ttl').textContent = title;
-  $('#sub').textContent = sub;
+  if (!PAGES[name]) name = 'drive';
+  _wanted = name;
+  const [title, fn] = PAGES[name];
+  $('#ttl').textContent = t(title);
+  document.title = t(title) + ' · ACECM';
+  closeMenu();
+  pageTabs(null);
   paintNav(name);
   // ⚠ Only blank when the page is actually changing. Blanking on a refresh is
   // what makes the content flick away and come back.
@@ -343,7 +326,7 @@ function go(name) {
     // lands in a detached node nobody can see.
     const old = $('#page');
     const fresh = old.cloneNode(false);
-    fresh.innerHTML = '<div class="empty">Loading…</div>';
+    fresh.innerHTML = '<div class="empty">' + esc(t('Loading…')) + '</div>';
     old.replaceWith(fresh);
   }
   fn().then(() => {
@@ -361,9 +344,11 @@ function buildSections() {
   main.innerHTML = ''; side.innerHTML = '';
   const add = (box, sec) => {
     const a = el('a', null, (SECTION_ICON[sec.id] || '') + '<span>'
-      + esc(sec.label) + '</span>');
+      + esc(t(sec.label)) + '</span>');
     a.dataset.section = sec.id;
-    a.onclick = () => go(_lastInSection[sec.id] || sec.pages[0][0]);
+    a.href = '#' + sec.pages[0][0];
+    a.title = t(sec.label);
+    a.onclick = e => { e.preventDefault(); go(_lastInSection[sec.id] || sec.pages[0][0]); };
     box.append(a);
   };
   SECTIONS.forEach(sec => add(main, sec));
@@ -372,17 +357,41 @@ function buildSections() {
 function paintNav(page) {
   const sec = sectionOf(page);
   _lastInSection[sec.id] = page;
-  document.querySelectorAll('#sections a, #sections2 a').forEach(a =>
-    a.classList.toggle('on', a.dataset.section === sec.id));
-  const sub = $('#subnav');
-  if (!sub) return;
-  sub.innerHTML = '';
-  sub.hidden = sec.pages.length < 2;
-  for (const [n, label] of sec.pages) {
-    const a = el('a', n === page ? 'on' : null, esc(label));
-    a.onclick = () => go(n);
-    sub.append(a);
+  document.querySelectorAll('#sections a, #sections2 a').forEach(a => {
+    a.classList.toggle('on', a.dataset.section === sec.id);
+    if (a.dataset.section === sec.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  const tabs = (box, pages) => {
+    box.innerHTML = '';
+    box.hidden = pages.length < 2;
+    if (box.hidden) return;
+    for (const p of pages) {
+      const on = subPages(p).some(([n]) => n === page);
+      const a = el('a', on ? 'on' : null, esc(t(p[1])));
+      a.href = '#' + p[0];
+      if (on) a.setAttribute('aria-current', 'page');
+      a.onclick = e => { e.preventDefault(); go(p[2] && _lastInSection[p[1]] || p[0]); };
+      box.append(a);
+    }
+  };
+  const parent = sec.pages.find(p => subPages(p).some(([n]) => n === page));
+  if (parent && parent[2]) _lastInSection[parent[1]] = page;
+  tabs($('#subnav'), sec.pages);
+  tabs($('#subnav2'), (parent && parent[2]) || []);
+  const hdr = $('#hdr');
+  hdr.innerHTML = '';
+  if (sec.install) {
+    const b = el('button', null, esc(t('Install')));
+    b.title = t('Install a car or track file. You can also drop it anywhere in the window.');
+    b.onclick = pickInstall;
+    hdr.append(b);
   }
+}
+/* A page's own tabs (the views of a list), in the header like a section's. */
+function pageTabs(node) {
+  const box = $('#pagetabs');
+  box.replaceChildren(...(node ? [node] : []));
+  box.hidden = !node;
 }
 buildSections();
 /* Back / Forward. go() sets the hash; a hash we did not set (the buttons, a
@@ -408,93 +417,60 @@ document.addEventListener('click', e => {
   if (d) d.classList.toggle('open');
 });
 
-/* ------------------------------------------------------------- themes ---
-   Accent-only, and stored per browser profile. index.html applies the saved
-   theme before first paint so there is no flash of the default colour. */
+/* ---- themes ----
+   The accent only, picked in Settings. Ember is the style sheet's own, so it
+   is the absence of data-theme. index.html applies the saved one before first
+   paint and maps the names of themes that are gone (OLD_THEME there). */
 const THEMES = [
-  ['ember', '#ff6b35'], ['teal', '#2ee6c8'], ['blue', '#4c8dff'], ['purple', '#a78bfa'],
-  ['red', '#ff5c7a'], ['orange', '#ff9d47'], ['green', '#3fb950'],
-  ['pink', '#f472b6'], ['amber', '#ffd166'],
-  ['rgb', 'conic-gradient(#f33,#fd3,#3f6,#3df,#36f,#d3f,#f33)'],
+  ['ember', 'Ember', '#c4502a'], ['graphite', 'Graphite', '#e2e2e2'], ['red', 'Red', '#c23b3b'],
+  ['green', 'Green', '#2f7d4f'], ['blue', 'Blue', '#3a6fc4'], ['purple', 'Purple', '#7a5bc0'],
 ];
-function currentTheme() {
-  try { return localStorage.getItem('acecm.theme') || 'ember'; } catch (e) { return 'ember'; }
-}
+function currentTheme() { return document.documentElement.dataset.theme || 'ember'; }
 function setTheme(name) {
-  // ember is the stylesheet default (redesign.css), so it is the ABSENCE of
-  // data-theme; teal is an ordinary theme now
   if (name === 'ember') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = name;
-  rgbStep();
   try { localStorage.setItem('acecm.theme', name); } catch (e) {}
   // ⚠ and in config, so it survives the profile wipe an update performs
   api('config', { ui_theme: name }).catch(() => {});
-  paintThemeMenu();
 }
-function closeThemeMenu() {
-  const m = $('#thememenu');
-  if (!m) return;
-  m.hidden = true;
-  m.classList.remove('open');
-}
-function paintThemeMenu() {
-  const m = $('#thememenu');
-  if (!m) return;
-  m.innerHTML = '';
-  const cur = currentTheme();
-  THEMES.forEach(([name, swatch]) => {
-    const b = el('button', name === cur ? 'on' : null);
-    b.style.background = swatch;
-    b.title = name;
-    b.onclick = (e) => {
-      e.stopPropagation();
-      setTheme(name);
-      closeThemeMenu();
-    };
-    m.append(b);
-  });
-}
-function bindThemes() {
-  const btn = $('#themebtn'), m = $('#thememenu');
-  if (!btn || !m) return;
-  btn.onclick = (e) => {
-    e.stopPropagation();
-    if (m.classList.contains('open')) { closeThemeMenu(); return; }
-    paintThemeMenu();
-    const r = btn.getBoundingClientRect();
-    m.style.top = (r.bottom + 8) + 'px';
-    m.style.right = Math.max(8, innerWidth - r.right) + 'px';
-    m.hidden = false;
-    m.classList.add('open');
+function themeSwatches() {
+  const box = el('div', 'swatches');
+  const paint = () => {
+    box.innerHTML = '';
+    for (const [id, name, colour] of THEMES) {
+      const on = id === currentTheme();
+      const b = el('button', 'swatch' + (on ? ' on' : ''));
+      b.style.background = colour;
+      b.title = t(name);
+      b.setAttribute('aria-label', t(name));
+      b.setAttribute('aria-pressed', String(on));
+      b.onclick = () => { setTheme(id); paint(); box.querySelector('.on').focus(); };
+      box.append(b);
+    }
   };
-  /* ⚠ CAPTURE phase, and more than one event name. Bubble-phase
-     pointerdown works in a plain browser tab but not reliably in the desktop
-     WebView shell - anything downstream that stops propagation (or a shell
-     that delivers mouse without pointer events) swallowed the dismiss, and
-     the menu then stayed open until the app was restarted. Capture sees the
-     event before any handler can eat it. */
-  const away = (e) => {
-    if (!m.classList.contains('open')) return;
-    if (m.contains(e.target) || btn.contains(e.target)) return;
-    closeThemeMenu();
-  };
-  ['pointerdown', 'mousedown', 'click', 'touchstart'].forEach(
-    ev => addEventListener(ev, away, true));
-  // the menu is fixed-positioned against the button, so anything that moves
-  // it out from under the cursor should close it rather than leave it adrift
-  ['resize', 'blur'].forEach(ev => addEventListener(ev, closeThemeMenu));
-  addEventListener('scroll', closeThemeMenu, true);
-  addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeThemeMenu();
-  }, true);
+  paint();
+  return box;
 }
-bindThemes();
-{ const b = $('#brand'); if (b) b.onclick = () => go('home'); }
+/* The old palette button of the header, for whoever still finds it by id. */
+$('#themebtn').onclick = () => {
+  const m = $('#thememenu');
+  m.replaceChildren(themeSwatches());
+  m.hidden = !m.classList.toggle('open');
+};
+$('#brand').onclick = e => { e.preventDefault(); go('drive'); };
+
+/* The language is in config; what storage remembered only avoids a flash. */
+function setLang(pref) {
+  api('config', { ui_lang: pref });
+  if (useLang(pref)) { buildSections(); go(_wanted); }
+}
+api('config', null, { quiet: true }).then(c => {
+  if (c && c.ui_lang && useLang(c.ui_lang)) { buildSections(); go(_wanted); }
+});
 
 // the live feed first, so the first page subscribes to a running stream
 liveStart();
-rgbStep();
-go((location.hash || '#home').slice(1));
+go((location.hash || '#drive').slice(1));
 // problems are worth noticing wherever you are, but they do not change
 // often - a slow tick is plenty and costs one small request.
 setInterval(() => { if (!document.hidden) refreshAttention(); }, 20000);
@@ -502,5 +478,3 @@ setInterval(() => { if (!document.hidden) refreshAttention(); }, 20000);
 // the user happens to be, not only on the page that started it
 startProgressWatch();
 bindDropAnywhere();
-// ⚠ nothing writes #navfoot any more - the element is gone. A missing server
-// exe still surfaces through refreshAttention(), which is the place for it.

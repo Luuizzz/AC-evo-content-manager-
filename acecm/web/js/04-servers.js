@@ -34,7 +34,7 @@ async function serversPage() {
     const be = await api('backend');
     if (be && be.client_patched && !be.listening) {
       const warn = el('div', 'card');
-      warn.style.borderColor = '#b4632a';
+      warn.style.borderColor = 'var(--line2)';
       warn.innerHTML = '<h2>Lobby backend is stopped</h2>'
         + '<div class="tiny">The game is pointed at this app for its server '
         + 'list, so until the backend is running <b>the in-game Multiplayer '
@@ -845,14 +845,14 @@ function editor(prof, trk, opts, extra) {
       const on = () => chosen.has(x.id);
       const paint = () => {
         t.style.cssText = 'cursor:pointer;border-radius:6px;overflow:hidden;'
-          + 'border:1px solid ' + (on() ? 'var(--accent)' : 'var(--line,#262b31)')
-          + ';background:var(--card,#16191d)';
+          + 'border:1px solid ' + (on() ? 'var(--fg)' : 'var(--line)')
+          + ';background:var(--panel)';
       };
       const img = el('img');
       img.loading = 'lazy';
       img.alt = '';   // blank, not a broken-image glyph + caption
       img.style.cssText = 'width:100%;display:block;aspect-ratio:3/2;'
-        + 'object-fit:cover;background:#0c0e11';
+        + 'object-fit:cover;background:var(--well)';
       img.src = 'api/thumb/car?small=1&id=' + encodeURIComponent(x.model || x.id)
               + '&preset=' + encodeURIComponent(x.id) + picV();
       // a car with no render yet (server-only mods have no client package)

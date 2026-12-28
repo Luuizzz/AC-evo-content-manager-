@@ -65,11 +65,49 @@ pub fn pretty(name: &str) -> String {
     }).collect::<Vec<_>>().join(" ")
 }
 
-fn first_word(s: &str) -> String {
-    s.split(' ').next().unwrap_or("").to_string()
+/// Makes that a first word does not give: several words, a hyphen, or run
+/// together in a folder name ("alfaromeo").
+const BRANDS: [(&str, &str); 32] = [("alfaromeo", "Alfa Romeo"), ("alfa", "Alfa Romeo"), ("astonmartin", "Aston Martin"), ("aston", "Aston Martin"),
+    ("austinhealey", "Austin-Healey"), ("autounion", "Auto Union"), ("citroen", "Citroën"), ("detomaso", "De Tomaso"), ("gordonmurray", "Gordon Murray"),
+    ("greatwall", "Great Wall"), ("hispanosuiza", "Hispano-Suiza"), ("isorivolta", "Iso Rivolta"), ("landrover", "Land Rover"), ("rangerover", "Land Rover"),
+    ("lynkco", "Lynk & Co"), ("mclaren", "McLaren"), ("mercedesamg", "Mercedes-AMG"), ("amg", "Mercedes-AMG"), ("mercedesbenz", "Mercedes-Benz"),
+    ("mercedes", "Mercedes-Benz"), ("racingbulls", "Racing Bulls"), ("redbull", "Red Bull"), ("rollsroyce", "Rolls-Royce"), ("skoda", "Škoda"),
+    ("vw", "Volkswagen"), ("volkswagen", "Volkswagen"), ("bmw", "BMW"), ("ktm", "KTM"), ("ruf", "RUF"), ("tvr", "TVR"), ("mini", "Mini"), ("seat", "SEAT")];
+
+/// The make in a car's name: "Alfa Romeo Giulia" -> Alfa Romeo.
+fn brand(name: &str) -> String {
+    let words: Vec<String> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+    for n in [2, 1] {
+        if let Some((_, b)) = words.get(..n).map(|w| w.concat()).and_then(|w| BRANDS.iter().find(|(k, _)| *k == w)) {
+            return b.to_string();
+        }
+    }
+    name.split_whitespace().next().unwrap_or("").to_string()
 }
 
-fn mech_n(id: &str) -> u64 {
+/// The game's performance index of each preset, where it states one.
+pub fn pi() -> HashMap<String, f64> {
+    let mut out = HashMap::new();
+    let mut put = |id: Option<&Value>, pi: Option<&Value>| {
+        if let (Some(id), Some(pi)) = (id.and_then(|v| v.as_str()), pi.and_then(|v| v.as_f64()).filter(|p| *p > 0.0)) {
+            out.entry(id.to_string()).or_insert(pi);
+        }
+    };
+    let cat = std::fs::read(catalog_path("cars.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or_default();
+    for c in cat["cars"].as_array().into_iter().flatten() {
+        put(c.get("name"), c.get("performance_indicator"));
+    }
+    for side in ["server", "client"] {
+        for m in mods::installed(side)["mods"].as_array().into_iter().flatten() {
+            for c in m["cars"].as_array().into_iter().flatten() {
+                put(c.get("id"), c.get("pi"));
+            }
+        }
+    }
+    out
+}
+
+pub fn mech_n(id: &str) -> u64 {
     re(r"_mech_(\d+)$").captures(id).and_then(|c| c.get(1)).and_then(|m| m.as_str().parse().ok()).unwrap_or(0)
 }
 
@@ -235,7 +273,9 @@ fn cars_uncached() -> Value {
         row.insert("base_label".into(), json!(label));
         row.insert("variant".into(), json!(variant_of(&name)));
         row.insert("named".into(), json!(declared.contains_key(&name) || !model.is_empty()));
-        row.insert("brand".into(), json!(first_word(&label)));
+        // (the catalogue spells the make out, a folder name may not)
+        let full = c.get("display_name").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).unwrap_or(&label);
+        row.insert("brand".into(), json!(brand(full)));
         row.insert("kunos".into(), json!(is_kunos));
         row.insert("mod".into(), json!(!is_kunos));
         out.push(row);
@@ -251,7 +291,7 @@ fn cars_uncached() -> Value {
         row.insert("id".into(), json!(cid));
         row.insert("model".into(), json!(preset_model(cid)));
         row.insert("label".into(), json!(l));
-        row.insert("brand".into(), json!(first_word(&l)));
+        row.insert("brand".into(), json!(brand(&l)));
         row.insert("kunos".into(), json!(false));
         row.insert("mod".into(), json!(true));
         row.insert("named".into(), json!(true));
@@ -377,6 +417,23 @@ fn tracks_uncached() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn makes_of_several_words() {
+        for (name, want) in [("Alfa Romeo Giulia GTAm - Standard", "Alfa Romeo"), ("Alfaromeo Giulia", "Alfa Romeo"), ("Aston Martin V8 Vantage GT3", "Aston Martin"),
+            ("ASTON MARTIN DB9", "Aston Martin"), ("Mercedes-AMG GT2 - GT2", "Mercedes-AMG"), ("Mercedes AMG GT3", "Mercedes-AMG"), ("Mercedes-Benz 190E 2.5-16 Evo II", "Mercedes-Benz"),
+            ("Mercedes 190E", "Mercedes-Benz"), ("Land Rover Defender", "Land Rover"), ("Rolls-Royce Ghost", "Rolls-Royce"), ("De Tomaso Pantera", "De Tomaso"),
+            ("BMW M4 GT3 Evo", "BMW"), ("Mini John Cooper S", "Mini"), ("KTM X-Bow GT2", "KTM"), ("Alpine A110 S", "Alpine"), ("Škoda Fabia", "Škoda"), ("Skoda Fabia", "Škoda"),
+            ("", ""), ("  ", ""), ("Ferrari", "Ferrari")] {
+            assert_eq!(brand(name), want, "{name}");
+        }
+        let cat: Value = serde_json::from_str(include_str!("../../tools/cars.json")).unwrap();
+        let mut all: Vec<String> = cat["cars"].as_array().unwrap().iter().map(|c| brand(c["display_name"].as_str().unwrap())).collect();
+        all.sort();
+        all.dedup();
+        assert_eq!(all, ["Abarth", "Alfa Romeo", "Alpine", "Audi", "BMW", "Caterham", "Chevrolet", "Dallara", "Datsun", "Ferrari", "Ford", "Honda", "Hyundai", "KTM",
+            "Lamborghini", "Lancia", "Lotus", "Maserati", "Mazda", "Mercedes-AMG", "Mercedes-Benz", "Mini", "Peugeot", "Porsche", "Renault", "Toyota", "Volkswagen"]);
+    }
 
     /// tools/cars.json goes into the exe and is what a fresh install lists before it has a game to read. It was once made on a PC with
     /// car mods, and ten of them shipped as real cars. A mod lives in a package of its own: it has no folder in the game's package

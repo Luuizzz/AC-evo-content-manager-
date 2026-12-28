@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use prost_reflect::{DynamicMessage, ReflectMessage, Value as PV};
@@ -350,23 +351,33 @@ fn key() -> String {
     }
 }
 
+/// The table when it needs no archive read: from memory or the cache file.
+fn ready(k: &str) -> Option<Value> {
+    if let Some((mk, v)) = MEM.lock().unwrap().as_ref() {
+        if mk == k {
+            return Some(v.clone());
+        }
+    }
+    let c: Value = serde_json::from_slice(&std::fs::read(crate::paths::data().join("car_specs.json")).ok()?).ok()?;
+    if c.get("key").and_then(|v| v.as_str()) != Some(k) {
+        return None;
+    }
+    *MEM.lock().unwrap() = Some((k.to_string(), c.clone()));
+    Some(c)
+}
+
 /// The specs table, cached on the base archive in <data>/car_specs.json
 /// (the same file and key the backend uses).
 pub fn table(refresh: bool) -> Value {
+    // ⚠ built by one caller, waited for by the others
+    static ONE: Mutex<()> = Mutex::new(());
     let k = key();
-    if !refresh {
-        if let Some((mk, v)) = MEM.lock().unwrap().as_ref() {
-            if *mk == k {
-                return v.clone();
-            }
-        }
-        let path = crate::paths::data().join("car_specs.json");
-        if let Some(c) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
-            if c.get("key").and_then(|v| v.as_str()) == Some(k.as_str()) {
-                *MEM.lock().unwrap() = Some((k, c.clone()));
-                return c;
-            }
-        }
+    if let Some(v) = ready(&k).filter(|_| !refresh) {
+        return v;
+    }
+    let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(v) = ready(&k).filter(|_| !refresh) {
+        return v;
     }
     let mut data = build();
     data["key"] = json!(k);
@@ -379,7 +390,10 @@ pub fn for_model(model: &str) -> Value {
     if model.is_empty() {
         return json!({});
     }
-    let t = table(false);
+    model_specs(&table(false), model)
+}
+
+fn model_specs(t: &Value, model: &str) -> Value {
     let cars = t.get("cars");
     cars.and_then(|c| c.get(model)).filter(|v| v.as_object().map(|o| !o.is_empty()).unwrap_or(false))
         .or_else(|| cars.and_then(|c| c.get(model.to_lowercase())))
@@ -400,8 +414,12 @@ pub fn for_preset(preset_id: &str) -> Value {
             }
         }
     }
-    let mut base = for_model(if model.is_empty() { preset_id } else { &model }).as_object().cloned().unwrap_or_default();
-    let sheet = table(false).get("presets").and_then(|p| p.get(preset_id)).and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    with_sheet(&table(false), if model.is_empty() { preset_id } else { &model }, preset_id)
+}
+
+fn with_sheet(t: &Value, model: &str, preset_id: &str) -> Value {
+    let mut base = model_specs(t, model).as_object().cloned().unwrap_or_default();
+    let sheet = t.get("presets").and_then(|p| p.get(preset_id)).and_then(|v| v.as_object()).cloned().unwrap_or_default();
     if !sheet.is_empty() {
         if sheet.get("top_speed_kmh").map(|v| v.as_f64().unwrap_or(0.0) != 0.0).unwrap_or(false) {
             base.remove("top_speed_kmh_est");
@@ -416,4 +434,69 @@ pub fn for_preset(preset_id: &str) -> Value {
         }
     }
     Value::Object(base)
+}
+
+/// Specs of every car at once, by model: those of its first preset, with its
+/// performance index. While the archives are read for the first time: pending.
+pub fn all() -> Value {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    static FAILED: Mutex<String> = Mutex::new(String::new());
+    let k = key();
+    let Some(t) = ready(&k) else {
+        let failed = *FAILED.lock().unwrap() == k;
+        if !failed && !BUSY.swap(true, Ordering::SeqCst) {
+            std::thread::spawn(move || {
+                if std::panic::catch_unwind(|| table(false)).is_err() {
+                    crate::logs::warn("car specs: the archives could not be read");
+                    *FAILED.lock().unwrap() = k;
+                }
+                BUSY.store(false, Ordering::SeqCst);
+            });
+        }
+        return json!({"specs": {}, "pending": !failed});
+    };
+    let cars = crate::content::cars().get("cars").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    json!({"specs": by_model(&t, &cars, &crate::content::pi()), "pending": false})
+}
+
+/// ⚠ What is not known is left out, never 0 (but no turbo is 0 bar).
+fn by_model(t: &Value, cars: &[Value], pi: &HashMap<String, f64>) -> Map<String, Value> {
+    let s = |c: &Value, k: &str| c.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let mut first: HashMap<String, String> = HashMap::new();
+    let mut out = Map::new();
+    for c in cars {
+        let id = s(c, "id");
+        let model = Some(s(c, "model")).filter(|m| !m.is_empty()).unwrap_or_else(|| id.clone());
+        let base = first.entry(model.clone()).or_insert_with(|| id.clone());
+        if *base != id {
+            if crate::content::mech_n(&id) >= crate::content::mech_n(base) {
+                continue;
+            }
+            *base = id.clone();
+        }
+        let mut one = with_sheet(t, &model, &id).as_object().cloned().unwrap_or_default();
+        one.retain(|k, v| k == "boost_bar" || v.as_f64() != Some(0.0));
+        if let Some(p) = pi.get(&id) {
+            one.insert("pi".into(), json!(round_n(*p, 2)));
+        }
+        if one.is_empty() { out.shift_remove(&model); } else { out.insert(model, Value::Object(one)); }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn specs_of_all_cars() {
+        let t = json!({"cars": {"ks_a": {"power_hp": 100, "mass_kg": 1000, "top_speed_kmh_est": 180, "boost_bar": 0}},
+                       "presets": {"a_mech_1": {"power_hp": 120, "top_speed_kmh": 200, "displacement_l": 0.0}, "a_mech_2": {"power_hp": 300}}});
+        let cars = [json!({"id": "a_mech_2", "model": "ks_a"}), json!({"id": "a_mech_1", "model": "ks_a"}), json!({"id": "a_mech_10", "model": "ks_a"}),
+                    json!({"id": "b_mod", "model": ""}), json!({"id": "c_mod", "model": "c"})];
+        let pi = HashMap::from([("a_mech_1".to_string(), 10.178277), ("a_mech_2".to_string(), 30.0), ("c_mod".to_string(), 5.0)]);
+        assert_eq!(Value::Object(by_model(&t, &cars, &pi)), json!({
+            "ks_a": {"power_hp": 120, "mass_kg": 1000, "top_speed_kmh": 200, "boost_bar": 0, "hp_per_tonne": 120, "pi": 10.18},
+            "c": {"pi": 5.0}}));
+    }
 }

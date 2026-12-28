@@ -8,43 +8,42 @@
 <link rel="stylesheet" href="/skin.css">
 <script>
 // Apply the saved theme before first paint, so there is no flash of the
-// default accent on every load.
+// default accent on every load. Themes that are gone go to the nearest one.
 // ⚠ The server injects the saved theme into __ACECM_THEME__ below. It has to,
 // because localStorage cannot be relied on across an update: ui._storage_path
 // deletes the whole WebView2 profile whenever the version changes (to avoid
 // painting yesterday's JS), which took the chosen accent with it every time.
-var t = '__ACECM_THEME__';
-try {
-  t = localStorage.getItem('acecm.theme') || t;
-} catch (e) {}
-if (t && t !== '__ACECM' + '_THEME__') document.documentElement.dataset.theme = t;
+(function () {
+  var name = '__ACECM_THEME__';
+  try { name = localStorage.getItem('acecm.theme') || name; } catch (e) {}
+  if (name === '__ACECM' + '_THEME__') return;
+  var OLD_THEME = { teal: 'green', orange: 'ember', amber: 'ember', pink: 'red', rgb: 'ember' };
+  name = OLD_THEME[name] || name;
+  if (name && name !== 'ember') document.documentElement.dataset.theme = name;
+})();
 </script>
 </head>
 <body>
 
-<!-- Sidebar shell (2026-10 redesign). Every id the scripts use is kept:
-     #sections / #sections2 are built by buildSections(), #subnav by paintNav,
-     #sidestat by the live feed. -->
 <aside class="side" aria-label="ACECM">
-  <a class="brand" id="brand" title="Home">
-    <span class="mark" aria-hidden="true"></span>
-    <span class="wordmark">ACECM</span>
-  </a>
-  <nav id="sections" aria-label="Sections"></nav>
+  <a class="brand" id="brand" href="#drive">ACECM</a>
+  <nav id="sections" aria-label="ACECM"></nav>
   <div class="side-fill"></div>
-  <nav id="sections2" aria-label="Settings and diagnostics"></nav>
-  <div id="sidestat" class="side-stat" aria-live="polite"></div>
+  <nav id="sections2" aria-label="ACECM"></nav>
+  <div id="sidestat" class="side-stat"></div>
 </aside>
 <main>
   <header>
     <div class="bar">
       <h1 id="ttl"></h1>
-      <!-- pages within the current section (Content: Install & share / Tracks) -->
-      <nav id="subnav" hidden></nav>
+      <!-- the pages of the section, or the views of the page -->
+      <nav id="subnav" class="tabs" hidden></nav>
+      <div id="pagetabs" class="tabs" hidden></div>
       <div class="grow"></div>
       <div id="hdr" class="row"></div>
-      <button id="themebtn" class="themebtn" title="Colour theme" aria-label="Colour theme"></button>
+      <button id="themebtn" class="themebtn" tabindex="-1" aria-hidden="true"></button>
     </div>
+    <nav id="subnav2" class="tabs" hidden></nav>
     <div class="sub" id="sub" hidden></div>
   </header>
   <!-- What is happening right now, and anything actually wrong - every page. -->
@@ -54,7 +53,7 @@ if (t && t !== '__ACECM' + '_THEME__') document.documentElement.dataset.theme = 
 </main>
 
 <div id="dropveil"><div>Drop a car mod or track pack to install</div></div>
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 <div id="thememenu" class="thememenu" hidden></div>
 <script>
 window.addEventListener('error', function (e) {
@@ -69,10 +68,13 @@ window.addEventListener('error', function (e) {
      modules: the pages call each other and the router rebinds them by
      name). ORDER MATTERS only in that 15-nav.js, which boots the app,
      comes last. -->
+<script src="/js/00-i18n.js"></script>
 <script src="/js/01-core.js"></script>
 <script src="/js/02-drive.js"></script>
 <script src="/js/03-shared.js"></script>
 <script src="/js/04-servers.js"></script>
+<script src="/js/04a-query.js"></script>
+<script src="/js/04b-library.js"></script>
 <script src="/js/05-cars.js"></script>
 <script src="/js/06-tracks.js"></script>
 <script src="/js/07-backend.js"></script>
@@ -81,7 +83,6 @@ window.addEventListener('error', function (e) {
 <script src="/js/11-gamesettings.js"></script>
 <script src="/js/12-remote.js"></script>
 <script src="/js/14-logs.js"></script>
-<script src="/js/14b-home.js"></script>
 <script src="/js/14c-convert.js"></script>
 <script src="/js/14d-evoview.js"></script>
 <script src="/js/14e-maps.js"></script>

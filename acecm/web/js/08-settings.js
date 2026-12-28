@@ -8,10 +8,29 @@ async function settingsPage() {
   // config.json did not parse: say so, rather than let saves fail one by one
   if (cfg && cfg.config_error) {
     const bad = el('div', 'card');
-    bad.style.borderLeft = '3px solid var(--red)';
     bad.append(el('h2', null, 'Settings file problem'), el('div', 'tiny', esc(cfg.config_error)));
     p.append(bad);
   }
+
+  const look = el('div', 'card');
+  look.append(el('h2', null, t('Look and language')));
+  const lang = el('select');
+  [['auto', t('As in Windows')], ['es', 'Español'], ['en', 'English']].forEach(([v, lab]) => {
+    const o = el('option', null, lab);
+    o.value = v;
+    lang.append(o);
+  });
+  lang.value = langPref;
+  lang.onchange = () => setLang(lang.value);
+  const opts = el('div', 'look');
+  const field = (label, node, tag) => {
+    const l = el(tag, 'f');
+    l.append(el('span', null, label), node);
+    return l;
+  };
+  opts.append(field(t('Language'), lang, 'label'), field(t('Accent colour'), themeSwatches(), 'div'));
+  look.append(opts);
+  p.append(look);
 
   /* ---- disk space ------------------------------------------------------
      EVO content is enormous - about 600 MB a car, several GB a track - so a
@@ -59,7 +78,7 @@ async function settingsPage() {
           : ' — not compressed yet')
       + '<br><span class="dim">' + esc(m.path) + ' · '
       + Number(m.files).toLocaleString() + ' files</span>';
-    const go = el('button', 'primary',
+    const go = el('button', null,
                   m.ratio >= 1.05 ? 'Compress again' : 'Compress mods folder');
     go.title = 'Windows stores the files compressed and decompresses them on '
              + 'read. The game sees ordinary files.';

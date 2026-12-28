@@ -11,7 +11,7 @@
    to singleplayer and forgetting the car". */
 let _driveSel = null;
 let driveFilter = {
-  car: '', track: '',
+  car: '', track: '', server: '',
   sort: 'players',
   mode: '',          // '' every server, 'roam' free roam only, 'race' the rest
   hideFull: true,
@@ -27,7 +27,17 @@ let driveLocal = null;
 // not in the captured list, so serverOf falls back to this
 let directPicked = null;
 
-async function drivePage() {
+async function drivePage() { return driveScreen(false); }
+async function onlinePage() { return driveScreen(true); }
+/* Rebuild whichever of the two is open: they are one screen and one pick. */
+function driveAgain() {
+  if (_wanted === 'online') onlinePage();
+  else if (_wanted === 'drive') drivePage();
+}
+// the last tab of Drive (Single player or Free roam), kept while in Online
+let _driveRoam = null;
+
+async function driveScreen(online) {
   /* ⚠ Declared HERE, at the top, not next to the code that reads them.
      paintModeBar() assigns pullBtn while it builds the Public-servers row,
      and it runs long before the bottom of this function is reached - so a
@@ -139,6 +149,15 @@ async function drivePage() {
     // ('' is a choice too: one of the game's own tracks)
     if (_driveSel.track_index !== undefined) sel.custom_track = _driveSel.custom_track || '';
   }
+  if (_driveRoam === null) _driveRoam = !!sel.roam;
+  if (!sel.onlineVia) sel.onlineVia = !sel.roam && sel.via === 'local' ? 'local' : 'server';
+  if (online) {
+    sel.roam = false;
+    sel.via = sel.onlineVia;
+  } else {
+    sel.roam = _driveRoam;
+    sel.via = sel.roam ? (sel.roamVia || (sel.via === 'sp' ? 'server' : sel.via)) : 'sp';
+  }
   _driveSel = sel;
   // ⚠ Must run again when the public list lands, not only here: the list is
   // fetched after this point now, so at page-build time there is nothing to
@@ -151,6 +170,14 @@ async function drivePage() {
     sel.server_ip = s0.server_ip;
     sel.server_tcp_port = s0.server_tcp_port;
     sel.server_udp_port = s0.server_udp_port;
+  }
+  if (sel.roam) {
+    sel.favTab = false;
+    const s = sel.via === 'server' && serverOf();
+    if (s && !s.free_roam) {
+      sel.server_id = sel.server_ip = '';
+      sel.server_tcp_port = sel.server_udp_port = 0;
+    }
   }
   defaultServer();
   const aiModes = d.ai_modes || ['INSTANT_RACE', 'RACE_WEEKEND'];
@@ -233,14 +260,14 @@ async function drivePage() {
   }
   function carsShort(s) {
     const cars = s.cars || [];
-    if (!cars.length) return 'Any car';
+    if (!cars.length) return tt('Any car');
     const mods = cars.filter(carIsMod).length;
-    const base = cars.length === 1 ? carLabel(cars[0]) : cars.length + ' cars';
-    return base + (mods ? (mods === cars.length ? ' · mods' : ` · ${mods} mod${mods === 1 ? '' : 's'}`) : '');
+    const base = cars.length === 1 ? carLabel(cars[0]) : tt('{n} cars', { n: cars.length });
+    return base + (mods ? (mods === cars.length ? ' · mods' : ' · ' + (mods === 1 ? tt('1 mod') : tt('{n} mods', { n: mods }))) : '');
   }
   function carsLine(s) {
     const cars = s.cars || [];
-    if (!cars.length) return 'all cars';
+    if (!cars.length) return tt('all cars');
     const names = cars.slice(0, 3).map(carLabel);
     let bit = names.join(', ');
     if (cars.length > 3) bit += ' +' + (cars.length - 3);
@@ -248,7 +275,7 @@ async function drivePage() {
     if (mods.length)
       bit += mods.length === cars.length
         ? ' · mods'
-        : ' · ' + mods.length + ' mod' + (mods.length === 1 ? '' : 's');
+        : ' · ' + (mods.length === 1 ? tt('1 mod') : tt('{n} mods', { n: mods.length }));
     return bit;
   }
 
@@ -260,8 +287,6 @@ async function drivePage() {
      five-way question where only two answers were top-level.
      Online remembers the sub-mode you last used, so nothing moves under you. */
   const ONLINE = ['local', 'server'];
-  const isOnline = () => ONLINE.includes(sel.via);
-  if (!sel.onlineVia) sel.onlineVia = isOnline() ? sel.via : 'local';
 
   const modeRow = el('div', 'seg');
   const subRow = el('div', 'row subrow');
@@ -285,13 +310,16 @@ async function drivePage() {
   function paintModeBar() {
     modeRow.innerHTML = '';
     subRow.innerHTML = '';
-    [['sp', 'Single player'], ['roam', 'Free roam'], ['online', 'Online']].forEach(([v, lab]) => {
-      const on = v === (sel.roam ? 'roam' : sel.via === 'sp' ? 'sp' : 'online');
-      const b = el('button', 'sm' + (on ? ' primary' : ''), lab);
+    if (!online) [['sp', tt('Single player')], ['roam', tt('Free roam')]].forEach(([v, lab]) => {
+      const on = v === (sel.roam ? 'roam' : 'sp');
+      const b = el('button', on ? 'on' : '', lab);
+      b.setAttribute('aria-pressed', String(on));
       b.onclick = () => {
-        sel.roam = v === 'roam';
+        sel.roam = _driveRoam = v === 'roam';
         if (sel.roam) sel.favTab = false;
-        setVia(v === 'sp' ? 'sp' : v === 'roam' ? (sel.roamVia || 'server') : sel.onlineVia);
+        sel.via = v === 'sp' ? 'sp' : (sel.roamVia || 'server');
+        trkSearch.value = driveFilter[searchKey()];
+        setVia(sel.via);
       };
       modeRow.append(b);
     });
@@ -299,13 +327,15 @@ async function drivePage() {
     subRow.style.display = 'none';
     if (_onlReady) paintOnlTabs();
   }
+  viaBar.hidden = online;
   viaBar.append(modeRow, subRow);
   paintModeBar();
 
-  carCol.innerHTML = '<h2>Car</h2>';
+  carCol.append(el('h2', null, tt('Car')));
   const carHead = el('div', 'drive-pick');
   const carSearch = el('input');
-  carSearch.placeholder = 'Filter cars…';
+  carSearch.type = 'search';
+  carSearch.placeholder = tt('Filter cars…');
   carSearch.value = driveFilter.car;
   const carList = el('div', 'list drive-list');
   const specsBox = el('div', 'car-specs');
@@ -349,31 +379,25 @@ async function drivePage() {
        mod) falls back to numbers derived from the torque curve, and those
        keep the "~" and say so. */
     const exact = !!sp.exact;
-    if (sp.power_hp) bits.push(['Power', (exact ? '' : '~') + sp.power_hp + ' hp',
-      exact ? "The game's own figure for this trim"
-        : 'Derived from the engine torque curve'
-          + (sp.boost_bar ? ' at ' + sp.boost_bar + ' bar boost' : '')
-          + ' - approximate, not a manufacturer figure']);
-    if (sp.mass_kg) bits.push(['Weight', sp.mass_kg + ' kg', '']);
-    if (sp.accel_s) bits.push(['0-100', sp.accel_s + ' s', "km/h, from the game's spec sheet"]);
+    if (sp.power_hp) bits.push([tt('Power'), (exact ? '' : '~') + fmtNum(sp.power_hp) + ' ' + tt('hp'),
+      exact ? tt('The game\'s own figure for this trim')
+        : tt('approximate, from the torque curve')]);
+    if (sp.mass_kg) bits.push([tt('Weight'), fmtNum(sp.mass_kg) + ' kg', '']);
+    if (sp.accel_s) bits.push([tt('0–100 km/h'), fmtNum(sp.accel_s, 1) + ' s', '']);
     // ⚠ Spell the unit out. "PWR/WT 588 hp/t" reads as jargon and the number
     // looks wrong beside "382 hp" until you know it is scaled to a tonne.
     // "PER TONNE 588 hp" says what it is without needing the abbreviation.
-    if (sp.hp_per_tonne) bits.push(['Per tonne', sp.hp_per_tonne + ' hp',
-      'Power-to-weight: ' + (sp.power_hp || '?') + ' hp in '
-      + (sp.mass_kg || '?') + ' kg, so ' + sp.hp_per_tonne
-      + ' hp per 1000 kg. Higher is quicker.']);
+    if (sp.hp_per_tonne) bits.push([tt('Per tonne'), fmtNum(sp.hp_per_tonne) + ' ' + tt('hp'), tt('Power to weight')]);
     if (sp.top_speed_kmh) {
-      bits.push(['Top spd', sp.top_speed_kmh + ' km/h',
-        "The game's own figure for this trim"]);
+      bits.push([tt('Top speed'), sp.top_speed_kmh + ' km/h',
+        tt('The game\'s own figure for this trim')]);
     } else if (sp.top_speed_kmh_est) {
-      bits.push(['Top spd', '~' + sp.top_speed_kmh_est,
-        "The AI's estimate, in km/h - it ignores a manufacturer limiter"]);
+      bits.push([tt('Top speed'), '~' + sp.top_speed_kmh_est,
+        tt('The AI\'s estimate, in km/h - it ignores a manufacturer limiter')]);
     }
-    if (sp.drive) bits.push(['Drive', sp.drive, '']);
-    if (sp.gears) bits.push(['Gears', String(sp.gears), '']);
-    if (sp.redline_rpm) bits.push(['Redline', Math.round(sp.redline_rpm / 100) / 10 + 'k',
-      sp.redline_rpm.toLocaleString() + ' rpm']);
+    if (sp.drive) bits.push([tt('Drivetrain'), sp.drive, '']);
+    if (sp.gears) bits.push([tt('Gears'), String(sp.gears), '']);
+    if (sp.redline_rpm) bits.push([tt('Redline'), fmtNum(sp.redline_rpm) + ' rpm', '']);
     bits.forEach(([k, v, tip]) => {
       const c = el('span', 'spec');
       c.innerHTML = `<b>${esc(k)}</b>${esc(v)}`;
@@ -402,24 +426,22 @@ async function drivePage() {
            the state the GAME itself ships for that car, which is what this
            button does - for every car at once, not just this one. */
         const why = el('div', 'livery-head livery-none');
-        why.textContent = 'no livery — this car has no garage record';
-        const fix = el('button', 'sm', 'Add liveries for all cars');
+        why.textContent = tt('No colours to choose: this car has no garage record');
+        const fix = el('button', 'sm', tt('Add all cars to the garage'));
         fix.style.marginTop = '6px';
-        fix.title = 'Writes a garage record for every car that has none, '
-          + "using the game's own default for that car. Cars you already "
-          + 'own are left untouched.';
+        fix.title = tt('Writes a garage record for every car that has none, using the game\'s own default for that car. Cars you already own are left untouched.');
         fix.onclick = async ev => {
           ev.stopPropagation();
           fix.disabled = true;
           const was = fix.textContent;
-          fix.textContent = 'Adding…';
+          fix.textContent = tt('Adding…');
           try {
             const r = await api('livery/populate', {});
             if (!r || !r.ok) {
-              toast((r && r.error) || 'could not add liveries', true);
+              toast((r && r.error) || tt('Could not add liveries'), true);
               return;
             }
-            toast(`Added ${r.count} car(s) to the garage`);
+            toast(tt('Added {n} cars to the garage', { n: r.count }));
             drawLivery(carId);
           } finally {
             fix.disabled = false;
@@ -444,9 +466,9 @@ async function drivePage() {
       const cur = owned.slots['EXT SKIN'] || '';
 
       const row = el('label', 'livery-row');
-      row.append(el('span', 'livery-lab', 'Livery'));
+      row.append(el('span', 'livery-lab', tt('Livery')));
       const sel2 = el('select');
-      sel2.title = 'Change this car’s colour';
+      sel2.title = tt('Change this car’s colour');
       list.forEach(pth => {
         const o = document.createElement('option');
         o.value = pth;
@@ -454,7 +476,7 @@ async function drivePage() {
            works for Kunos ("bmw_paint_blue_zandvoort" -> "blue zandvoort")
            and fails for mods, whose files are ac1_paint_4 - the prefix strip
            left a bare "4" in the dropdown. */
-        o.textContent = names[pth] || short(pth) || '(unnamed)';
+        o.textContent = names[pth] || short(pth) || tt('(unnamed)');
         if (pth === cur) o.selected = true;
         sel2.append(o);
       });
@@ -462,18 +484,18 @@ async function drivePage() {
       sel2.onchange = async () => {
         const pth = sel2.value;
         sel2.disabled = true;
-        note.textContent = 'applying…';
+        note.textContent = tt('applying…');
         const r = await api('livery/apply', {
           file: owned.file, model: model, slot: 'EXT SKIN', color: pth,
         });
         sel2.disabled = false;
         if (r && r.ok) {
-          note.textContent = 'saved — applies next game start';
+          note.textContent = tt('saved — applies next game start');
           // the car is a different colour now: re-render this card's picture
           thumbBust = Date.now();
           paintSelected();
         } else {
-          note.textContent = (r && r.error) || 'could not apply that colour';
+          note.textContent = (r && r.error) || tt('Could not apply that colour');
           if (r && r.error) toast(r.error, true);
         }
       };
@@ -485,11 +507,13 @@ async function drivePage() {
     }
   }
 
-  trkCol.innerHTML = '<h2>Track</h2>';
+  trkCol.append(el('h2', null, tt('Track')));
   const trkHead = el('div', 'drive-pick');
   const trkSearch = el('input');
-  trkSearch.placeholder = 'Filter tracks…';
-  trkSearch.value = driveFilter.track;
+  trkSearch.type = 'search';
+  trkSearch.placeholder = tt('Filter tracks…');
+  const searchKey = () => (sel.via === 'sp' ? 'track' : 'server');
+  trkSearch.value = driveFilter[searchKey()];
   const srvFilters = el('div', 'drive-srv-filters');
   srvFilters.style.display = 'none';
   const directBox = el('div', 'drive-direct');
@@ -539,20 +563,20 @@ async function drivePage() {
     const t = (target || '').trim();
     if (!t) return null;
     const m = t.match(/^\s*(?:\w+:\/\/)?\[?([^\]\/\s]+?)\]?(?::(\d+))?\s*$/);
-    if (!m) { toast('type an address, like 1.2.3.4:9700', true); return null; }
+    if (!m) { toast(tt('Type an address, like 1.2.3.4:9700'), true); return null; }
     const ip = m[1], tcp = Number(m[2] || 9700);
     selectServer({ ip, tcp, udp: tcp, name: `${ip}:${tcp}`, cars: [],
                    pending: true });
 
     const r = await api('drive/direct', { target: t });
-    if (!r || !r.ok) { toast((r && r.error) || 'could not read that', true); return null; }
+    if (!r || !r.ok) { toast((r && r.error) || tt('Could not read that'), true); return null; }
     // the user may have moved on while we were waiting
     if (sel.server_ip !== ip || Number(sel.server_tcp_port) !== tcp) return r;
     selectServer(r);
     if (!quiet) {
-      toast(r.source === 'list' ? `Found in your list — ${r.name}`
-        : r.source === 'acecm' ? `ACECM host — ${r.name}`
-        : `Ready to join ${r.ip}:${r.tcp} (details unknown)`);
+      toast(r.source === 'list' ? tt('Found in your list: {name}', { name: r.name })
+        : r.source === 'acecm' ? tt('ACECM host: {name}', { name: r.name })
+        : tt('Ready to join {name}. Its details are not known.', { name: `${r.ip}:${r.tcp}` }));
     }
     return r;
   }
@@ -564,23 +588,23 @@ async function drivePage() {
       directBox.dataset.ready = '1';
       const row = el('div', 'row wrap');
       const inp = el('input');
-      inp.placeholder = 'Direct connect — 1.2.3.4:9700';
+      inp.placeholder = tt('Address, like 1.2.3.4:9700');
       inp.style.flex = '1';
       inp.style.minWidth = '12em';
-      const go = el('button', 'sm primary', 'Connect');
+      const go = el('button', 'sm primary', tt('Connect'));
       const star = el('button', 'sm', '☆');
-      star.title = 'Save this address to favourites';
+      star.title = tt('Save to favourites');
       go.onclick = () => lookupAndSelect(inp.value);
       // Enter is what people actually press after typing an address
       inp.onkeydown = e => { if (e.key === 'Enter') go.onclick(); };
       star.onclick = async () => {
         const t = inp.value.trim()
           || (sel.server_ip ? `${sel.server_ip}:${sel.server_tcp_port}` : '');
-        if (!t) { toast('type an address first', true); return; }
+        if (!t) { toast(tt('Type an address, like 1.2.3.4:9700'), true); return; }
         const r = await api('drive/fav/add', { target: t });
-        if (!r || !r.ok) { toast((r && r.error) || 'could not save', true); return; }
+        if (!r || !r.ok) { toast((r && r.error) || tt('Could not save'), true); return; }
         favs = r.favourites || [];
-        toast('Saved to Favourites');
+        toast(tt('Saved to favourites'));
         paintOnlTabs();
       };
       row.append(inp, go, star);
@@ -611,7 +635,7 @@ async function drivePage() {
         + `<div class="tiny dim">${esc(f.ip)}:${f.tcp}</div>`;
       // ⚠ look it up again rather than trusting what was saved: the player
       // count and even the name will have moved on since it was pinned
-      r.title = 'Double click joins';
+      r.title = tt('Double click joins');
       r.onclick = () => {
         const go = twice(f.ip + ':' + f.tcp);
         lookupAndSelect(`${f.ip}:${f.tcp}`, true).then(() => { paintServers(); if (go) driveBtn.click(); });
@@ -620,8 +644,8 @@ async function drivePage() {
          finding it in a list. Content only comes from a host running ACECM,
          and we cannot know whether it is until we ask - so the button is
          always here and says so plainly when the answer is no. */
-      const get = el('button', 'sm', 'Get content');
-      get.title = 'Download the tracks and mods this server needs';
+      const get = el('button', 'sm', tt('Get content'));
+      get.title = tt('Download the tracks and mods this server needs');
       /* ⚠ Go through contentFrom, the SAME path the browser list uses.
          This used to ask drive/direct instead, which answers the question
          "what am I about to join?" - and for any server present in the
@@ -635,7 +659,7 @@ async function drivePage() {
         ev.stopPropagation();
         get.disabled = true;
         const was = get.textContent;
-        get.textContent = 'Checking…';
+        get.textContent = tt('Checking…');
         try {
           await contentFrom({
             server_ip: f.ip,
@@ -648,7 +672,7 @@ async function drivePage() {
         }
       };
       const x = el('button', 'sm', '×');
-      x.title = 'Remove from favourites';
+      x.title = tt('Remove from favourites');
       x.onclick = async ev => {
         ev.stopPropagation();
         const res = await api('drive/fav/remove', { id: f.id });
@@ -672,7 +696,7 @@ async function drivePage() {
   const sessionPane = el('div', 'pane');
   const assistPane = el('div', 'pane');
   assistPane.style.display = 'none';
-  [['session', 'Session'], ['assists', 'Assists']].forEach(([k, lab]) => {
+  [['session', tt('Session')], ['assists', tt('Assists')]].forEach(([k, lab]) => {
     const b = el('button', 'sm' + (k === 'session' ? ' primary' : ''), lab);
     b.dataset.pane = k;
     b.onclick = () => {
@@ -704,9 +728,9 @@ async function drivePage() {
      screen never writes, so a 0-100 slider here would be inventing a
      precision the save file cannot hold. */
   const grip = el('select');
-  [['OPTIMUM', 'Optimum — rubbered in'],
-   ['FAST', 'Fast — some rubber'],
-   ['GREEN', 'Green — dusty, low grip']].forEach(([v, lab]) => {
+  [['OPTIMUM', tt('Optimum — rubbered in')],
+   ['FAST', tt('Fast — some rubber')],
+   ['GREEN', tt('Green — dusty, low grip')]].forEach(([v, lab]) => {
     const o = el('option', null, lab);
     o.value = v;
     if (v === sel.grip) o.selected = true;
@@ -740,16 +764,15 @@ async function drivePage() {
     tmult.value = '1';
     sel.time_mult = 1;
   }
-  tmult.title = 'How fast the clock runs. These are the only values the game '
-    + 'accepts.';
+  tmult.title = tt('How fast the clock runs. These are the only values the game accepts.');
   tmult.onchange = () => { sel.time_mult = Number(tmult.value); };
   // two columns: one tall stack of six selects pushed Drive below the fold
   const sessGrid = el('div', 'sess-grid');
-  sessGrid.append(mkf('Game mode', mode), mkf('Weather', weather),
-                  mkf('Track grip', grip), mkf('Time', hour),
-                  mkf('Time multiplier', tmult), extras);
+  sessGrid.append(mkf(tt('Game mode'), mode), mkf(tt('Weather'), weather),
+                  mkf(tt('Track grip'), grip), mkf(tt('Time'), hour),
+                  mkf(tt('Time multiplier'), tmult), extras);
   sessionPane.append(sessGrid);
-  const driveBtn = el('button', 'primary go-btn', 'Drive');
+  const driveBtn = el('button', 'primary go-btn', tt('Drive'));
   // what the live feed said last: picking something else changes the button
   let lastJob = null;
   // a second click on the same server joins it. (Not ondblclick: the first
@@ -765,18 +788,18 @@ async function drivePage() {
      track loads by itself, the car is the one picked here (its exact
      mechanical preset), the evoview tab's settings and Driver name ride
      along. Online only. */
-  const evoBtn = el('button', 'go-btn evo-join', 'Join in evoview');
-  evoBtn.title = 'Drive this server in evoview (ACECM\'s own viewer) instead of the game';
+  const evoBtn = el('button', 'go-btn evo-join', tt('Join in evoview'));
+  evoBtn.title = tt('Drive this server in evoview (ACECM\'s own viewer) instead of the game');
   evoBtn.style.display = 'none';
   const st = el('div', 'drive-status tiny dim');
   const pwField = el('label', 'f');
   pwField.style.display = 'none';
   const pwInp = el('input');
   pwInp.type = 'password';
-  pwInp.placeholder = 'Server password';
+  pwInp.placeholder = tt('Server password');
   pwInp.value = sel.password || '';
   pwInp.oninput = () => { sel.password = pwInp.value; };
-  pwField.append(el('span', null, 'Password'), pwInp);
+  pwField.append(el('span', null, tt('Password')), pwInp);
   /* Free roam servers only: where evoview drops you in - the pit garage the
      server hands out, or a spot you saved in evoview with Esc > Places on
      that map. The game picks its own spawn, so this is for Join in evoview. */
@@ -784,8 +807,8 @@ async function drivePage() {
   frField.style.display = 'none';
   const frSel = el('select');
   frSel.onchange = () => { sel.fr_place = frSel.value; };
-  frField.title = 'Spots come from evoview\'s Esc > Places > Save spot on this map';
-  frField.append(el('span', null, 'Start at (evoview)'), frSel);
+  frField.title = tt('Spots come from evoview\'s Esc > Places > Save spot on this map');
+  frField.append(el('span', null, tt('Start at (evoview)')), frSel);
   let frTrack = null;
   async function paintFreeRoam() {
     const s = sel.via === 'local' ? localOf() : (sel.via === 'server' ? serverOf() : null);
@@ -800,18 +823,17 @@ async function drivePage() {
     try { names = ((await api('evoview/places?track=' + encodeURIComponent(track))) || {}).places || []; } catch (e) { /* none saved */ }
     frSel.innerHTML = '';
     const opt = (v, lab) => { const o = el('option', null, esc(lab)); o.value = v; frSel.append(o); };
-    opt('', 'Pit garage (the server\'s)');
+    opt('', tt('Pit garage (the server\'s)'));
     names.forEach(n => opt(n, '★ ' + n));
     if (!names.length) {
-      const o = el('option', null, 'No saved spots yet - Esc > Places in evoview');
+      const o = el('option', null, tt('No saved spots yet - Esc > Places in evoview'));
       o.disabled = true;
       frSel.append(o);
     }
     frSel.value = names.includes(sel.fr_place) ? sel.fr_place : '';
     sel.fr_place = frSel.value;
   }
-  const SP_HINT = 'Starts the session and opens the pit menu, where you can '
-    + 'change the setup. An open game goes on from where it is.';
+  const SP_HINT = tt('Starts the session and opens the pit menu, where you can change the setup. An open game goes on from where it is.');
   const hint = el('div', 'tiny dim',
     SP_HINT);
   // the step checklist sits right under the button it reports on
@@ -835,25 +857,24 @@ async function drivePage() {
   const onlTools = el('div', 'onl-tools');
   const slotSearch = el('div', 'onl-search');
   const slotDirect = el('div', 'onl-direct');
-  const filtBtn = el('button', 'sm', 'Filters');
+  const filtBtn = el('button', 'sm', tt('Filters'));
   filtBtn.onclick = () => {
     onl.classList.toggle('filters-open');
     filtBtn.classList.toggle('on', onl.classList.contains('filters-open'));
   };
-  const refreshBtn = el('button', 'sm', 'Refresh');
-  refreshBtn.title = 'Ask the lobby for the public list (a few seconds). If '
-    + 'that cannot work, launches the game and reads it from Multiplayer';
+  const refreshBtn = el('button', 'sm', tt('Refresh'));
+  refreshBtn.title = tt('Ask the lobby for the public list (a few seconds). If that cannot work, launches the game and reads it from Multiplayer');
   refreshBtn.onclick = async () => {
     const r = await api('drive/capture', {});
-    if (!r.ok) { toast(r.error || 'Could not start', true); return; }
+    if (!r.ok) { toast(r.error || tt('Could not start'), true); return; }
     liveKick();
   };
   // ⚠ onDrive() disables this while a job runs - through the outer binding
   pullBtn = refreshBtn;
-  const manageBtn = el('button', 'sm', 'Manage servers');
+  const manageBtn = el('button', 'sm', tt('Manage servers'));
   manageBtn.onclick = () => go('servers');
-  const ipBtn = el('button', 'sm', '+ Add by IP');
-  ipBtn.title = 'Join or save a server by its address';
+  const ipBtn = el('button', 'sm', tt('+ Add by IP'));
+  ipBtn.title = tt('Join or save a server by its address');
   ipBtn.onclick = e => {
     e.stopPropagation();
     const open = !onl.classList.contains('direct-open');
@@ -863,14 +884,14 @@ async function drivePage() {
   };
   slotDirect.onclick = e => e.stopPropagation();
   // one document listener for the life of the app; it closes whichever
-  // panel is current (a rebuild replaces drivePage._closeIp)
-  drivePage._closeIp = () => {
+  // panel is current (a rebuild replaces driveScreen._closeIp)
+  driveScreen._closeIp = () => {
     onl.classList.remove('direct-open');
     ipBtn.classList.remove('primary');
   };
-  if (!drivePage._ipBound) {
-    drivePage._ipBound = true;
-    document.addEventListener('click', () => drivePage._closeIp && drivePage._closeIp());
+  if (!driveScreen._ipBound) {
+    driveScreen._ipBound = true;
+    document.addEventListener('click', () => driveScreen._closeIp && driveScreen._closeIp());
   }
   const ipWrap = el('div', 'onl-ipwrap');
   ipWrap.append(ipBtn, slotDirect);
@@ -894,18 +915,18 @@ async function drivePage() {
       l.append(el('span', null, label), s);
       roamOpts.append(l);
     };
-    pickOne('Time', 'tod_hour', Array.from({ length: 24 }, (_, h) => [h, String(h).padStart(2, '0') + ':00']), true);
-    pickOne('Clock speed', 'time_mult', [1, 2, 4, 6, 12, 24, 48].map(v => [v, v + '×']), true);
-    pickOne('Weather', 'weather', (d.weather || ['CLEAR']).map(w => [w, enumLabel(w)]));
-    pickOne('Traffic', 'fr_traffic', ['Off', 'Low', 'Medium', 'High'].map(v => [v, v]));
-    pickOne('Traffic mix', 'fr_traffic_mode', [['Standard', 'Standard'], ['Realistic', 'By time of day']]);
-    pickOne('Experience', 'fr_experience', [['Easy', 'Easy'], ['Realistic', 'Realistic']]);
+    pickOne(tt('Time'), 'tod_hour', Array.from({ length: 24 }, (_, h) => [h, String(h).padStart(2, '0') + ':00']), true);
+    pickOne(tt('Clock speed'), 'time_mult', [1, 2, 4, 6, 12, 24, 48].map(v => [v, v + '×']), true);
+    pickOne(tt('Weather'), 'weather', (d.weather || ['CLEAR']).map(w => [w, enumLabel(w)]));
+    pickOne(tt('Traffic'), 'fr_traffic', ['Off', 'Low', 'Medium', 'High'].map(v => [v, tt(v)]));
+    pickOne(tt('Traffic mix'), 'fr_traffic_mode', [['Standard', tt('Standard')], ['Realistic', tt('By time of day')]]);
+    pickOne(tt('Experience'), 'fr_experience', [['Easy', tt('Easy')], ['Realistic', tt('Realistic')]]);
     const cl = el('label', 'ctl');
     const cb = el('input');
     cb.type = 'checkbox';
     cb.checked = sel.fr_collisions;
     cb.onchange = () => { sel.fr_collisions = cb.checked; };
-    cl.append(cb, el('span', null, 'Traffic can hit you'));
+    cl.append(cb, el('span', null, tt('Traffic can hit you')));
     roamOpts.append(cl);
   }
   /* The map: Eifel, or one of your own. Shown only when there is one. */
@@ -923,7 +944,7 @@ async function drivePage() {
       s.append(o);
     });
     s.onchange = () => { sel.fr_map = s.value; sel.fr_start = ''; paintAlone(); paintSelected(); };
-    roamMap.append(el('span', null, 'Map'), s);
+    roamMap.append(el('span', null, tt('Map')), s);
     roamMap.hidden = !roamMaps.length;
     roamOpts.prepend(roamMap);
   }
@@ -941,7 +962,7 @@ async function drivePage() {
     const on = !!favOfSel();
     favBtn.textContent = on ? '★' : '☆';
     favBtn.classList.toggle('on', on);
-    favBtn.title = on ? 'Remove from Favourites' : 'Save to Favourites';
+    favBtn.title = on ? tt('Remove from favourites') : tt('Save to favourites');
     favBtn.style.display = sel.via === 'server' && sel.server_ip ? '' : 'none';
   }
   favBtn.onclick = async () => {
@@ -949,14 +970,14 @@ async function drivePage() {
     const r = f ? await api('drive/fav/remove', { id: f.id })
       : await api('drive/fav/add',
                   { target: `${sel.server_ip}:${sel.server_tcp_port}` });
-    if (!r || r.ok === false) { toast((r && r.error) || 'could not save', true); return; }
+    if (!r || r.ok === false) { toast((r && r.error) || tt('Could not save'), true); return; }
     favs = r.favourites || [];
-    toast(f ? 'Removed from Favourites' : 'Saved to Favourites');
+    toast(f ? tt('Removed from favourites') : tt('Saved to favourites'));
     paintOnlTabs();
     if (sel.favTab) paintServers();
   };
-  const assistBtn = el('button', '', 'Assists');
-  assistBtn.title = 'Driving assists - saved to your game profile';
+  const assistBtn = el('button', '', tt('Assists'));
+  assistBtn.title = tt('Driving assists - saved to your game profile');
   assistBtn.onclick = () => openAssists();
   onlFoot.append(footSel, footCar, footGo);
   onl.append(onlBar, onlBody, onlFoot);
@@ -982,12 +1003,12 @@ async function drivePage() {
     const tab = sel.via === 'roam' ? 'alone' : sel.via === 'local' ? 'mine'
       : (sel.favTab ? 'favs' : 'public');
     (sel.roam
-      ? [['public', 'Servers', (d.servers || []).filter(s => s.free_roam).length],
-         ['alone', 'Drive alone', 0],
-         ['mine', 'My servers', (d.local_servers || []).filter(isRoamServer).length]]
-      : [['public', 'Public', (d.servers || []).length],
-         ['favs', 'Favourites', favs.length],
-         ['mine', 'My servers', (d.local_servers || []).length]]).forEach(([k, lab, n]) => {
+      ? [['public', tt('Servers'), (d.servers || []).filter(s => s.free_roam).length],
+         ['alone', tt('Drive alone'), 0],
+         ['mine', tt('Mine'), (d.local_servers || []).filter(isRoamServer).length]]
+      : [['public', tt('Public'), (d.servers || []).length],
+         ['favs', tt('Favourites'), favs.length],
+         ['mine', tt('Mine'), (d.local_servers || []).length]]).forEach(([k, lab, n]) => {
       const b = el('button', k === tab ? 'on' : '');
       b.append(document.createTextNode(lab));
       if (n) b.append(el('span', 'n', String(n)));
@@ -1020,7 +1041,7 @@ async function drivePage() {
     const box = el('div', 'pk-box');
     const head = el('div', 'pk-head');
     const x = el('button', 'pk-x', '×');
-    head.append(el('h3', null, 'Assists'), x);
+    head.append(el('h3', null, tt('Assists')), x);
     const body = el('div', 'pk-body pk-pad');
     const was = assistPane.style.display;
     borrow(assistPane, body);
@@ -1085,22 +1106,20 @@ async function drivePage() {
     const isOff = info.state === 'off';
     const isOn = info.state === 'on';
     const head = el('div', 'sp-pen-head');
-    head.innerHTML = '<b>Single player penalties</b>'
-      + `<span class="tiny dim">currently ${esc(isOff ? 'OFF' : isOn ? 'ON'
-                                                : String(info.state))}</span>`;
+    head.innerHTML = `<b>${esc(tt('Single player penalties'))}</b><span class="tiny dim">`
+      + esc(tt('now {state}', { state: isOff ? tt('off') : isOn ? tt('on') : String(info.state) })) + '</span>';
     penBox.append(head);
     penBox.append(el('div', 'tiny dim',
-      'Cutting, speeding in the pits and so on, for your own offline sessions. '
-      + 'This edits the game’s own content, so a Kunos update resets it.'));
+      tt('Cutting, speeding in the pits and so on, for your own offline sessions. This edits the game’s own content, so a Kunos update resets it.')));
     if (isOff || isOn) {
       const b = el('button', 'sm' + (isOn ? ' danger' : ''),
-                   isOn ? 'Turn penalties off' : 'Turn penalties on');
+                   isOn ? tt('Turn penalties off') : tt('Turn penalties on'));
       b.onclick = async () => {
         b.disabled = true;
         const r = await api('penalties/set', { side: 'client', off: isOn });
         b.disabled = false;
-        toast(r.ok ? `Single player penalties ${(r.state || '').toUpperCase()}`
-                   : (r.error || 'Failed'), !r.ok);
+        toast(r.ok ? tt('Single player penalties') + ': ' + tt(r.state || '')
+                   : (r.error || tt('Failed')), !r.ok);
         loadSpPenalties();
       };
       penBox.append(b);
@@ -1119,24 +1138,22 @@ async function drivePage() {
     try { w = await api('freeroamwalls'); } catch (e) { return; }
     if (!w || !w.ok || !w.walls) return;
     const head = el('div', 'sp-pen-head');
-    const label = w.state === 'off' ? 'removed' : w.state === 'on' ? 'in place'
-      : `${w.removed} of ${w.walls} removed`;
-    head.innerHTML = '<b>Free roam walls</b>'
-      + `<span class="tiny dim">currently ${esc(label)}</span>`;
+    const label = w.state === 'off' ? tt('removed') : w.state === 'on' ? tt('in place')
+      : tt('{n} of {total} removed', { n: w.removed, total: w.walls });
+    head.innerHTML = `<b>${esc(tt('Free roam walls'))}</b><span class="tiny dim">`
+      + esc(tt('now {state}', { state: label })) + '</span>';
     wallBox.append(head);
     wallBox.append(el('div', 'tiny dim',
-      'The invisible walls that keep you inside the Eifel free roam map and off '
-      + 'closed roads. Removing them lets you drive past the edge, where the '
-      + 'map may simply end. A Kunos update puts them back.'));
+      tt('The invisible walls that keep you inside the Eifel free roam map and off closed roads. Removing them lets you drive past the edge, where the map may simply end. A Kunos update puts them back.')));
     const removing = w.state !== 'off';
     const b = el('button', 'sm' + (removing ? ' danger' : ''),
-                 removing ? 'Remove walls' : 'Put walls back');
+                 removing ? tt('Remove walls') : tt('Put walls back'));
     b.onclick = async () => {
       b.disabled = true;
       const r = await api('freeroamwalls/set', { on: !removing });
       b.disabled = false;
-      toast(r.ok ? (removing ? 'Free roam walls removed' : 'Free roam walls back in place')
-                 : (r.error || 'Failed'), !r.ok);
+      toast(r.ok ? (removing ? tt('Free roam walls removed') : tt('Free roam walls back in place'))
+                 : (r.error || tt('Failed')), !r.ok);
       loadFreeroamWalls();
     };
     wallBox.append(b);
@@ -1144,15 +1161,14 @@ async function drivePage() {
   }
 
   async function loadAssists() {
-    const r = await api('assists');
+    const r = await api('assists', null, { quiet: true });
     asBody.innerHTML = '';
     if (!r || !r.ok) {
       asBadge.textContent = '';
-      asBody.append(el('div', 'tiny dim', (r && r.error) || 'unavailable'));
+      asBody.append(el('div', 'tiny dim', (r && r.error) || tt('Not available')));
       return;
     }
-    asBadge.textContent = 'Applies to the game itself, not to a session - '
-      + 'these are the same settings as the in-game Assists page.';
+    asBadge.textContent = tt('Applies to the game itself, not to a session - these are the same settings as the in-game Assists page.');
     const pending = {};
     const grid = el('div', 'assists-grid');
     function mkNum(key, label, val) {
@@ -1163,8 +1179,8 @@ async function drivePage() {
       l.append(el('span', null, label), i);
       return l;
     }
-    grid.append(mkNum('damage_pct', 'Damage %', r.damage_pct),
-                mkNum('stability_control', 'Stability %', r.stability_control));
+    grid.append(mkNum('damage_pct', tt('Damage %'), r.damage_pct),
+                mkNum('stability_control', tt('Stability %'), r.stability_control));
     (r.toggles || []).forEach(t => {
       const l = el('label', 'f');
       const s = el('select');
@@ -1176,8 +1192,8 @@ async function drivePage() {
          Free here asked a question with no meaning. It is still shown if the
          file already holds it, rather than silently rewriting a value we did
          not put there. */
-      const opts = [['off', 'Off'], ['on', 'On']];
-      if (t.value === 'free') opts.push(['free', 'Free (from a preset)']);
+      const opts = [['off', tt('Off')], ['on', tt('On')]];
+      if (t.value === 'free') opts.push(['free', tt('Free (from a preset)')]);
       opts.forEach(([v, lab]) => {
         const o = el('option', null, lab);
         o.value = v;
@@ -1185,17 +1201,17 @@ async function drivePage() {
         s.append(o);
       });
       s.onchange = () => { pending[t.name] = s.value; };
-      l.append(el('span', null, t.label), s);
+      l.append(el('span', null, tt(t.label)), s);
       grid.append(l);
     });
-    const save = el('button', 'sm primary', 'Save assists');
+    const save = el('button', 'sm primary', tt('Save assists'));
     save.onclick = async () => {
-      if (!Object.keys(pending).length) { toast('Nothing changed'); return; }
+      if (!Object.keys(pending).length) { toast(tt('Nothing changed')); return; }
       save.disabled = true;
       const res = await api('assists', pending);
       save.disabled = false;
-      if (!res || !res.ok) { toast((res && res.error) || 'Could not save', true); return; }
-      toast('Assists saved');
+      if (!res || !res.ok) { toast((res && res.error) || tt('Could not save'), true); return; }
+      toast(tt('Assists saved'));
       loadAssists();
     };
     asBody.append(grid, save);
@@ -1224,7 +1240,7 @@ async function drivePage() {
     // ⚠ _wanted too: _page is only set AFTER the page finishes building, so
     // every fit during the build bailed out here and the grid ran on the
     // calc() fallback - the page was never actually fitted except on resize
-    if ((_page !== 'drive' && _wanted !== 'drive') || !wrap.isConnected) return;
+    if ((_wanted !== 'drive' && _wanted !== 'online') || !wrap.isConnected) return;
     const top = (wrap.style.display === 'none' ? onl : wrap)
       .getBoundingClientRect().top;
     // the .page bottom padding is the only thing below the grid
@@ -1237,18 +1253,18 @@ async function drivePage() {
   // their own, and a stale fit left the page scrolling by their height.
   // One observer per build, replacing the last - the old
   // addEventListener('resize') here added another listener every rebuild.
-  if (drivePage._ro) drivePage._ro.disconnect();
+  if (driveScreen._ro) driveScreen._ro.disconnect();
   if (typeof ResizeObserver === 'function') {
     const ro = new ResizeObserver(() => fitDrive());
     ['header', '#activity', '#attention'].forEach(q => { const n = $(q); if (n) ro.observe(n); });
     ro.observe(viaBar);
-    drivePage._ro = ro;
+    driveScreen._ro = ro;
   }
-  if (!drivePage._onResize) {
-    drivePage._onResize = true;
-    addEventListener('resize', () => drivePage._fit && drivePage._fit());
+  if (!driveScreen._onResize) {
+    driveScreen._onResize = true;
+    addEventListener('resize', () => driveScreen._fit && driveScreen._fit());
   }
-  drivePage._fit = fitDrive;
+  driveScreen._fit = fitDrive;
   requestAnimationFrame(fitDrive);
 
   function matchPaneHeights() {
@@ -1285,17 +1301,17 @@ async function drivePage() {
        timed race could not be set up here at all. */
     const raceBits = () => {
       const t = el('select');
-      [['LAPS', 'Laps'], ['TIME', 'Time']].forEach(([v, lab]) => {
+      [['LAPS', tt('Laps')], ['TIME', tt('Time')]].forEach(([v, lab]) => {
         const o = el('option', null, lab);
         o.value = v;
         if (v === sel.race_type) o.selected = true;
         t.append(o);
       });
       t.onchange = () => { sel.race_type = t.value; paintExtras(); };
-      return [mkf('Race type', t),
+      return [mkf(tt('Race type'), t),
               sel.race_type === 'TIME'
-                ? mkf('Race (minutes)', numInp('race_minutes', 1, 600))
-                : mkf('Race (laps)', numInp('race_laps', 1, 200))];
+                ? mkf(tt('Race (minutes)'), numInp('race_minutes', 1, 600))
+                : mkf(tt('Race (laps)'), numInp('race_laps', 1, 200))];
     };
     const span = (label, node) => {
       const l = mkf(label, node);
@@ -1303,15 +1319,15 @@ async function drivePage() {
       return l;
     };
     if (m === 'PRACTICE' || m === 'HOTLAP' || m === 'HOTSTINT' || m === 'TEST_DRIVE') {
-      extras.append(span('Duration (minutes)', numInp('duration_min', 1, 600)));
+      extras.append(span(tt('Duration (minutes)'), numInp('duration_min', 1, 600)));
     }
     if (aiModes.includes(m)) {
       extras.append(
         // the game's slider is min=1 max=32
-        mkf('AI cars', numInp('num_opponents', 1, 32)),
-        mkf('Same car as you', (() => {
+        mkf(tt('AI cars'), numInp('num_opponents', 1, 32)),
+        mkf(tt('Same car as you'), (() => {
           const c = el('select');
-          [['true', 'Yes'], ['false', 'No']].forEach(([v, lab]) => {
+          [['true', tt('Yes')], ['false', tt('No')]].forEach(([v, lab]) => {
             const o = el('option', null, lab);
             o.value = v;
             if (String(sel.single_make) === v) o.selected = true;
@@ -1322,31 +1338,31 @@ async function drivePage() {
         })()),
         // ⚠ the game's skill slider starts at 80, not 0 - anything lower has
         // no position on it
-        mkf('AI skill min', numInp('skill_min', 80, 100)),
-        mkf('AI skill max', numInp('skill_max', 80, 100)),
+        mkf(tt('AI skill min'), numInp('skill_min', 80, 100)),
+        mkf(tt('AI skill max'), numInp('skill_max', 80, 100)),
       );
       const agg = el('select');
       (d.aggressiveness || ['Safe', 'Normal', 'Competitive']).forEach(a => {
-        const o = el('option', null, a);
+        const o = el('option', null, tt(a));
         o.value = a;
         if (a === sel.aggressiveness) o.selected = true;
         agg.append(o);
       });
       agg.onchange = () => { sel.aggressiveness = agg.value; };
-      extras.append(span('AI behaviour', agg));
+      extras.append(span(tt('AI behaviour'), agg));
     }
     if (m === 'RACE_WEEKEND') {
       extras.append(
-        mkf('Practice (min)', numInp('practice_min', 1, 240)),
-        mkf('Qualifying (min)', numInp('quali_min', 1, 120)),
-        mkf('Warmup (min)', numInp('warmup_min', 0, 60)),
+        mkf(tt('Practice (min)'), numInp('practice_min', 1, 240)),
+        mkf(tt('Qualifying (min)'), numInp('quali_min', 1, 120)),
+        mkf(tt('Warmup (min)'), numInp('warmup_min', 0, 60)),
         ...raceBits(),
       );
     }
     if (m === 'INSTANT_RACE') {
       extras.append(
         ...raceBits(),
-        mkf('Grid position (0=auto)', numInp('starting_position', 0, 40)),
+        mkf(tt('Grid position (0=auto)'), numInp('starting_position', 0, 40)),
       );
     }
   }
@@ -1375,13 +1391,13 @@ async function drivePage() {
     }
     const bar = el('div', 'dp-bar');
     const t = el('div', 'grow');
-    t.innerHTML = `<b>${esc(title || 'Nothing selected')}</b>`
+    t.innerHTML = `<b>${esc(title || tt('Nothing selected'))}</b>`
       + (sub ? `<div class="dp-sub">${esc(sub)}</div>` : '');
     bar.append(t);
-    if (open) bar.append(el('span', 'dp-kebab', '⋮'));
+    if (open) bar.append(el('span', 'dp-kebab', tt(has ? 'Change' : 'Choose')));
     box.append(bar);
     box.onclick = open || null;
-    box.title = open ? 'Click to choose' : '';
+    box.title = open ? tt('Click to choose') : '';
   }
 
   /* One picker, used by both columns. It does NOT rebuild the list: it moves
@@ -1477,7 +1493,7 @@ async function drivePage() {
       const pool = (d.cars || []).filter(c => !allow || carAllowed(c, allow));
       if (!pool.length) {
         carList.append(el('div', 'empty',
-          allow ? 'No cars allowed on this server' : 'No cars'));
+          allow ? tt('No cars allowed on this server') : tt('No cars')));
       } else {
         /* ⚠ One row per CAR, not per preset. The AE86 ships four presets
            and the Gr86 three, so a flat list repeated the same car name over
@@ -1516,7 +1532,7 @@ async function drivePage() {
           const shown = variant ? (c.variant || c.label)
                                 : (c.base_label || c.label);
           t.innerHTML = `<div class="name">${esc(shown)}</div>`
-            + `<div class="tiny dim">${esc(c.id)}</div>`;
+            + `<div class="tiny dim">${esc(variant ? c.id : c.brand || c.id)}</div>`;
           r.append(t);
           if (c.mod) r.append(el('span', 'pill warn', 'mod'));
           r.onclick = () => { sel.car = c.id; paintCars(); paintSelected(); };
@@ -1560,12 +1576,12 @@ async function drivePage() {
     });
     let empty = carList.querySelector('.empty');
     if (!vis && !empty) {
-      empty = el('div', 'empty', q ? 'No matching cars' : 'No cars');
+      empty = el('div', 'empty', q ? tt('No matching cars') : tt('No cars'));
       carList.append(empty);
     } else if (empty && vis) {
       empty.remove();
     } else if (empty && !vis && q) {
-      empty.textContent = 'No matching cars';
+      empty.textContent = tt('No matching cars');
     }
   }
 
@@ -1628,8 +1644,8 @@ async function drivePage() {
     if (sel.via !== 'server' || srvFilters.dataset.ready) return;
     srvFilters.dataset.ready = '1';
     const sort = el('select');
-    [['players', 'Most players'], ['ping', 'Lowest ping'],
-     ['name', 'Name'], ['track', 'Track']].forEach(([v, lab]) => {
+    [['players', tt('Most players')], ['ping', tt('Lowest ping')],
+     ['name', tt('Name')], ['track', tt('Track')]].forEach(([v, lab]) => {
       const o = el('option', null, lab);
       o.value = v;
       if (v === driveFilter.sort) o.selected = true;
@@ -1638,9 +1654,8 @@ async function drivePage() {
     sort.onchange = () => { driveFilter.sort = sort.value; paintServers(); };
     const modeSel = srvFilters._mode = el('select');
     modeSel.style.display = sel.roam ? 'none' : '';
-    modeSel.title = 'Free roam servers are open maps to drive around; the rest run '
-      + 'practice, qualifying and race sessions';
-    [['', 'All modes'], ['roam', 'Free roam'], ['race', 'Sessions']].forEach(([v, lab]) => {
+    modeSel.title = tt('Free roam servers are open maps to drive around; the rest run practice, qualifying and race sessions');
+    [['', tt('All modes')], ['roam', tt('Free roam')], ['race', tt('Sessions')]].forEach(([v, lab]) => {
       const o = el('option', null, lab);
       o.value = v;
       if (v === (driveFilter.mode || '')) o.selected = true;
@@ -1656,16 +1671,16 @@ async function drivePage() {
       l.append(c, el('span', null, lab));
       return l;
     };
-    const maps = srvFilters._maps = chk('customMap', 'Custom maps only');
+    const maps = srvFilters._maps = chk('customMap', tt('Custom maps only'));
     maps.style.display = sel.roam ? '' : 'none';
     srvFilters.append(sort, modeSel, maps,
-      chk('hideFull', 'Hide full'),
-      chk('hideLocked', 'Hide password'),
-      chk('hasPlayers', 'Has players'),
-      chk('haveTrack', 'Track I have'),
-      chk('haveCar', 'Car I have'),
-      chk('acecmOnly', 'ACECM only'),
-      chk('evoforgeOnly', 'EvoForge only'));
+      chk('hideFull', tt('Hide full')),
+      chk('hideLocked', tt('Hide password')),
+      chk('hasPlayers', tt('Has players')),
+      chk('haveTrack', tt('Track I have')),
+      chk('haveCar', tt('Car I have')),
+      chk('acecmOnly', tt('ACECM only')),
+      chk('evoforgeOnly', tt('EvoForge only')));
     if (!driveLocal) {
       api('browser/local').then(l => { driveLocal = l || {}; paintServers(); });
     }
@@ -1683,7 +1698,7 @@ async function drivePage() {
           d.servers_pending = false;
           // ⚠ keep captured_at: without it the live feed's newer-list check
           // would fire again on every tick and refetch forever
-          d.servers_meta = { error: (r && r.error) || 'could not load list',
+          d.servers_meta = { error: (r && r.error) || tt('Could not load the list'),
                              captured_at: (d.servers_meta || {}).captured_at };
         } else {
           expandPool(r);
@@ -1693,7 +1708,7 @@ async function drivePage() {
         }
         paintOnlTabs();
         // the user may have clicked away, or switched to a different source
-        if (_page !== 'drive') return;
+        if (_wanted !== (online ? 'online' : 'drive') || !p.isConnected) return;
         defaultServer();
         // (the list on screen may be another tab's by now)
         if (sel.via === 'server') { paintServers(); paintVia(); }
@@ -1716,18 +1731,17 @@ async function drivePage() {
   function paintServers() {
     paintSrvFilters();
     delete trkList.dataset.built;
-    trkCol.querySelector('h2').textContent = 'Public servers';
-    trkSearch.placeholder = 'Filter name, track, car…';
+    trkCol.querySelector('h2').textContent = tt('Public servers');
+    trkSearch.placeholder = tt('Filter name, track, car…');
     const q = (trkSearch.value || '').toLowerCase();
-    driveFilter.track = trkSearch.value;
+    driveFilter.server = trkSearch.value;
     trkList.innerHTML = '';
     if (sel.favTab) {
-      trkSearch.placeholder = 'Filter favourites…';
+      trkSearch.placeholder = tt('Filter favourites…');
       if (!favs.length) {
         trkList.append(el('div', 'empty', favsLoaded
-          ? 'No favourites yet. Pick a server, or type an address in Direct '
-            + 'connect, and press ☆.'
-          : 'Loading…'));
+          ? tt('No favourites yet. Pick a server, or type an address in Add by IP, and press ☆.')
+          : tt('Loading…')));
         if (!favsLoaded) loadFavs();
         return;
       }
@@ -1741,9 +1755,9 @@ async function drivePage() {
       // the list had failed, a moment before it appeared.
       // ⚠ el() sets innerHTML: the hint/error text comes from the lobby side
       trkList.append(el('div', 'empty', esc(
-        d.servers_pending ? 'Loading public servers…'
-        : (meta.hint || meta.error
-           || 'No public list yet. Use Refresh list.'))));
+        d.servers_pending ? tt('Loading public servers…')
+        : (tt(meta.hint || '') || meta.error
+           || tt('No public list yet. Press Refresh.')))));
       return;
     }
     const num = v => (typeof v === 'number' ? v : 0);
@@ -1776,12 +1790,12 @@ async function drivePage() {
     });
     if (!rows.length) {
       trkList.append(el('div', 'empty',
-        'No matches — loosen the filters above'));
+        tt('No matches. Loosen the filters above.')));
       return;
     }
     const shown = rows.slice(0, 250);
     trkList.append(srvHead(rows.length > shown.length
-      ? `Showing ${shown.length} of ${rows.length}` : `${rows.length} servers`));
+      ? tt('Showing {n} of {total}', { n: shown.length, total: rows.length }) : String(rows.length)));
     shown.forEach(s => {
       const on = (sel.server_id && s.id === sel.server_id)
         || (sel.server_ip && s.server_ip === sel.server_ip
@@ -1791,11 +1805,12 @@ async function drivePage() {
       const t = el('div', 'grow');
       const name = el('div', 'name');
       name.append(el('span', 'nm',
-        esc((s.name || '(unnamed)') + (s.locked ? ' 🔒' : ''))));
-      if (s.free_roam && !sel.roam) name.append(el('span', 'pill roam', 'Free roam'));
+        esc(s.name || tt('(unnamed)'))));
+      if (s.locked) name.append(el('span', 'pill', tt('password')));
+      if (s.free_roam && !sel.roam) name.append(el('span', 'pill roam', tt('Free roam')));
       if (sel.roam && String(s.track || '').toLowerCase() !== 'eifel') {
-        const pill = el('span', 'pill roam', 'Custom map');
-        pill.title = 'You need this map installed to join';
+        const pill = el('span', 'pill roam', tt('Custom map'));
+        pill.title = tt('You need this map installed to join');
         name.append(pill);
       }
       if (isAcecm(s)) {
@@ -1804,13 +1819,12 @@ async function drivePage() {
       if (isEvoforge(s)) {
         const pill = el('span', 'pill evo', 'EvoForge');
         pill.title = s.share_url
-          ? ('shares its content at ' + s.share_url)
-          : 'listed in the EvoForge directory';
+          ? tt('shares its content at {url}', { url: s.share_url })
+          : tt('listed in the EvoForge directory');
         name.append(pill);
       }
       const sub = el('div', 'tiny dim',
-        `${esc(s.track || '—')} · ${esc(s.layout || '')}`
-        + (s.ping ? ` · ${s.ping}ms` : ''));
+        [esc(s.track || tt('no data')), esc(s.layout || ''), s.ping ? s.ping + ' ms' : ''].filter(Boolean).join(' · '));
       t.append(name, sub);
       const full = num(s.max_players) > 0 && num(s.players) >= num(s.max_players);
       const pct = num(s.max_players) ? Math.min(100,
@@ -1821,10 +1835,10 @@ async function drivePage() {
         + `<i><u style="width:${pct}%"></u></i>`);
       const carsC = el('div', 'cell dim', esc(carsShort(s)));
       carsC.title = (s.cars || []).map(carLabel).join(', ');
-      const get = el('button', 'sm', 'Get content');
+      const get = el('button', 'sm', tt('Get content'));
       get.title = s.share_url
-        ? ('Download this track from ' + s.share_url)
-        : 'Ask this host\'s ACECM for anything you are missing';
+        ? tt('Download this track from {url}', { url: s.share_url })
+        : tt('Ask this host\'s ACECM for anything you are missing');
       get.onclick = ev => {
         ev.stopPropagation();
         contentFrom({
@@ -1836,7 +1850,7 @@ async function drivePage() {
         });
       };
       r.append(trackThumb(s.track), t, ply, carsC, get);
-      r.title = 'Double click joins';
+      r.title = tt('Double click joins');
       r.onclick = () => {
         const go = twice(s.id);
         sel.server_id = s.id;
@@ -1849,7 +1863,7 @@ async function drivePage() {
         paintCars();
         paintSelected();
         paintVia();
-  fitDrive();
+        fitDrive();
         if (go) driveBtn.click();
       };
       trkList.append(r);
@@ -1866,8 +1880,8 @@ async function drivePage() {
       if (key) c.onclick = () => { driveFilter.sort = key; paintServers(); };
       return c;
     };
-    h.append(el('div', 'cell dim', ''), col('Server · ' + count, 'name'),
-             col('Players', 'players'), col('Cars'), el('div', 'cell', ''));
+    h.append(el('div', 'cell dim', ''), col(esc(tt('Server · {n}', { n: count })), 'name'),
+             col(tt('Players'), 'players'), col(tt('Cars')), el('div', 'cell', ''));
     return h;
   }
 
@@ -1880,7 +1894,7 @@ async function drivePage() {
     let m;
     try { m = await api('freeroam/map?track=' + encodeURIComponent(map)); } catch (e) { m = null; }
     if (sel.fr_map !== map) return;
-    roamInfo = Object.assign({ spawns: [], traffic: true }, m || { error: 'Could not read this map' }, { map });
+    roamInfo = Object.assign({ spawns: [], traffic: true }, m || { error: tt('Could not read this map') }, { map });
     if (sel.via === 'roam') { paintAlone(); paintSelected(); }
   }
 
@@ -1894,14 +1908,14 @@ async function drivePage() {
     const places = own ? roamInfo.spawns : (d.fr_places || []);
     const need = own ? d.fr_maps_need : '';
     roamNote.textContent = need || (own && !roamInfo.loading && !roamInfo.traffic
-      ? 'This map has no roads for traffic, so there is none.' : '');
+      ? tt('This map has no roads for traffic, so there is none.') : '');
     roamNote.classList.toggle('need', !!need);
     roamNote.style.display = roamNote.textContent ? '' : 'none';
     trkList.innerHTML = '';
     if (!places.length) {
       trkList.append(el('div', 'empty', own
-        ? (roamInfo.loading ? 'Reading the map…' : (roamInfo.error || 'This map has no places to start from'))
-        : 'No start places found. They come with the dedicated server (free, on Steam): install it, or set its folder in Settings.'));
+        ? (roamInfo.loading ? tt('Reading the map…') : (roamInfo.error || tt('This map has no places to start from')))
+        : tt('No start places found. They come with the dedicated server (free, on Steam): install it, or set its folder in Settings.')));
       return;
     }
     if (!places.includes(sel.fr_start)) sel.fr_start = places[0];
@@ -1921,18 +1935,17 @@ async function drivePage() {
   }
 
   function newRoamServer() {
-    _newServer = { game_mode: 'FREEROAM', name: 'Free roam' };
+    _newServer = { game_mode: 'FREEROAM', name: tt('Free roam') };
     go('servers');
   }
 
   function paintLocal() {
     srvFilters.style.display = 'none';
     delete trkList.dataset.built;
-    trkCol.querySelector('h2').textContent = 'My servers';
-    trkSearch.placeholder = 'Filter your servers…';
+    trkCol.querySelector('h2').textContent = tt('My servers');
+    trkSearch.placeholder = tt('Filter your servers…');
     const q = (trkSearch.value || '').toLowerCase();
     trkList.innerHTML = '';
-    const be = d.backend || {};
     const rows = (d.local_servers || []).filter(s => {
       if (sel.roam && !isRoamServer(s)) return false;
       if (!q) return true;
@@ -1942,11 +1955,11 @@ async function drivePage() {
     });
     if (!rows.length) {
       const e = el('div', 'empty', sel.roam
-        ? 'No free roam server yet. Host Eifel, or any map you have installed.'
-        : 'No ACECM server profiles yet. Open Servers and create one, then come back.');
+        ? tt('No free roam server yet. Host Eifel, or any map you have installed.')
+        : tt('No servers of your own yet. Create one in My servers, then come back.'));
       if (sel.roam) {
         sel.local_id = '';
-        const b = el('button', 'primary', 'New free roam server');
+        const b = el('button', 'primary', tt('New free roam server'));
         b.style.cssText = 'display:block;margin:12px auto 0';
         b.onclick = newRoamServer;
         e.append(b);
@@ -1957,41 +1970,33 @@ async function drivePage() {
     if (rows[0] && !rows.some(s => s.id === sel.local_id)) sel.local_id = (rows.find(s => s.running) || rows[0]).id;
     const note = el('div', 'tiny dim');
     note.style.padding = '6px 4px 10px';
-    note.innerHTML = 'Join starts the host if it is stopped, writes the lobby '
-      + 'row (track, cars, name), and opens Multiplayer so it shows as '
-      + '<b>[ACECM]</b>. '
-      + (be.listening
-        ? 'Lobby proxy is on.'
-        : 'Lobby proxy starts with Join.');
+    note.textContent = tt('Join starts the server if it is stopped, lists it in the lobby and opens Multiplayer.');
     trkList.append(note);
     rows.forEach(s => {
       const on = s.id === sel.local_id;
       const r = el('div', 'drive-row' + (on ? ' on' : ''));
       const t = el('div', 'grow');
       const name = el('div', 'name');
-      name.append(document.createTextNode(s.name || '(unnamed)'));
+      name.append(document.createTextNode(s.name || tt('(unnamed)')));
       name.append(el('span', 'pill acecm', '<i class="dot"></i>ACECM'));
-      if (s.running) name.append(el('span', 'pill on', 'running'));
-      if (s.no_lobby) name.append(el('span', 'pill warn', 'private'));
+      if (s.running) name.append(el('span', 'pill on', tt('running')));
+      if (s.no_lobby) name.append(el('span', 'pill warn', tt('private')));
       const sub = el('div', 'tiny dim',
-        `${esc(s.track || '—')} · ${esc(s.layout || '')}`
-        + ` · :${s.tcp_port}`
-        + ` · ${s.clients != null ? s.clients + '/' + (s.max_players || 0) : '—'}`
-        + ` · ${esc(carsLine(s))}`);
+        [esc(s.track || tt('no data')), esc(s.layout || ''), esc(carsLine(s)), `${tt('port')} ${s.tcp_port}`,
+          s.clients != null ? `${s.clients}/${s.max_players || 0}` : ''].filter(Boolean).join(' · '));
       t.append(name, sub);
       const listB = el('button', 'sm' + (s.listed ? '' : ' primary'),
-                       s.listed ? 'Listed' : 'List in browser');
-      listB.title = 'Write the lobby advertisement and start the proxy so this '
-        + 'row appears in Multiplayer';
+                       s.listed ? tt('Listed') : tt('List in browser'));
+      listB.title = tt('Write the lobby advertisement and start the proxy so this row appears in Multiplayer');
       listB.onclick = async ev => {
         ev.stopPropagation();
         const r = await api('drive/list', { id: s.id });
         toast(r.ok
           ? ((r.ad && r.ad.track)
-            ? `Listed "${r.ad.name}" · ${r.ad.track}`
-            : 'Listed in the lobby')
-          : (r.error || 'Could not list'), !r.ok);
-        if (r.ok) drivePage();
+            ? tt('Listed') + `: ${r.ad.name} · ${r.ad.track}`
+            : tt('Listed in the lobby'))
+          : (r.error || tt('Could not list')), !r.ok);
+        if (r.ok) driveAgain();
       };
       r.append(trackThumb(s.track), t, listB);
       r.onclick = () => {
@@ -2013,8 +2018,8 @@ async function drivePage() {
     if (sel.via === 'local') { paintLocal(); return; }
     if (sel.via === 'roam') { paintAlone(); return; }
     srvFilters.style.display = 'none';
-    trkCol.querySelector('h2').textContent = 'Track';
-    trkSearch.placeholder = 'Filter tracks…';
+    trkCol.querySelector('h2').textContent = tt('Track');
+    trkSearch.placeholder = tt('Filter tracks…');
     const q = (trkSearch.value || '').toLowerCase();
     driveFilter.track = trkSearch.value;
     if (trkList.dataset.built !== 'tracks') {
@@ -2022,7 +2027,7 @@ async function drivePage() {
       trkList.dataset.built = 'tracks';
       const pool = d.tracks || [];
       if (!pool.length) {
-        trkList.append(el('div', 'empty', d.tracks_error || 'No tracks'));
+        trkList.append(el('div', 'empty', d.tracks_error || tt('No tracks')));
       } else {
         pool.forEach(t => {
           const r = el('div', 'drive-row');
@@ -2060,12 +2065,12 @@ async function drivePage() {
     });
     let empty = trkList.querySelector('.empty');
     if (!vis && !empty) {
-      empty = el('div', 'empty', q ? 'No matching tracks' : (d.tracks_error || 'No tracks'));
+      empty = el('div', 'empty', q ? tt('No matching tracks') : (d.tracks_error || tt('No tracks')));
       trkList.append(empty);
     } else if (empty && vis) {
       empty.remove();
     } else if (empty && !vis && q) {
-      empty.textContent = 'No matching tracks';
+      empty.textContent = tt('No matching tracks');
     }
   }
 
@@ -2089,22 +2094,22 @@ async function drivePage() {
       'api/thumb/car?make=1&id=' + encodeURIComponent((c && (c.model || c.id)) || '')
         + '&preset=' + encodeURIComponent((c && c.id) || '')
         + (thumbBust ? '&t=' + thumbBust : '') + picV(),
-      c ? c.label : 'Pick a car',
-      c ? c.id : '',
-      () => { paintCars(); openPicker('Choose a car', carSearch, carList); });
+      c ? c.label : tt('Pick a car'),
+      c ? [c.brand, c.variant].filter(Boolean).join(' · ') : '',
+      () => { paintCars(); openPicker(tt('Choose a car'), carSearch, carList); });
     if (sel.via === 'server') {
       const s = serverOf();
       paintHead(trkHead,
         'api/thumb/track?folder=' + encodeURIComponent((s && s.track) || ''),
-        s ? s.name : 'Pick a public server',
+        s ? s.name : tt('Pick a public server'),
         // ⚠ A direct address we know nothing about must not borrow the
         // shape of a real entry - "0/0 · all cars" reads as an empty server
         // that allows everything, when the truth is we have not been told.
         s ? ((s.direct && !s.track && !s.max_players)
-             ? `${s.server_ip}:${s.server_tcp_port} · details unknown`
+             ? `${s.server_ip}:${s.server_tcp_port} · ${tt('details unknown')}`
              : `${s.track || ''} · ${s.players || 0}/${s.max_players || 0}`
                + ` · ${carsLine(s)}`
-               + (s.locked ? ' · password' : '')) : '',
+               + (s.locked ? ' · ' + tt('password') : '')) : '',
         null);
       showTrackList(true);
       return;
@@ -2113,27 +2118,27 @@ async function drivePage() {
       const s = localOf();
       paintHead(trkHead,
         'api/thumb/track?folder=' + encodeURIComponent((s && s.track) || ''),
-        s ? s.name : 'Pick your server',
-        s ? `${s.track || ''} · :${s.tcp_port}`
+        s ? s.name : tt('Pick your server'),
+        s ? `${s.track || ''} · ${tt('port')} ${s.tcp_port}`
           + ` · ${carsLine(s)}`
-          + (s.running ? ' · running' : ' · stopped')
-          + (s.no_lobby ? ' · private' : '') : '',
+          + ' · ' + tt(s.running ? 'running' : 'stopped')
+          + (s.no_lobby ? ' · ' + tt('private') : '') : '',
         null);
       showTrackList(true);
       return;
     }
     if (sel.via === 'roam') {
       paintHead(trkHead, 'api/thumb/track?folder=' + encodeURIComponent(roamFolder()),
-                sel.fr_start || 'Pick a start place', (sel.fr_map || 'Eifel') + ' · free roam alone', null);
+                sel.fr_start || tt('Pick a start place'), (sel.fr_map || 'Eifel') + ' · ' + tt('free roam alone'), null);
       showTrackList(true);
       return;
     }
     const t = pickedTrack();
     paintHead(trkHead,
       'api/thumb/track?folder=' + encodeURIComponent((t && t.track) || ''),
-      t ? (t.label || t.name) : 'Pick a track',
-      t ? `#${t.index} · ${t.layout || ''}` : '',
-      () => { paintTracks(); openPicker('Choose a track', trkSearch, trkList); });
+      t ? (t.label || t.name) : tt('Pick a track'),
+      t ? [String(t.label || t.name).startsWith(t.track) ? '' : t.track, t.length_m ? fmtNum(t.length_m / 1000, 2) + ' km' : ''].filter(Boolean).join(' · ') : '',
+      () => { paintTracks(); openPicker(tt('Choose a track'), trkSearch, trkList); });
     showTrackList(false);
   }
 
@@ -2156,9 +2161,9 @@ async function drivePage() {
     trkSearch.style.display = inline ? '' : 'none';
     trkList.style.display = inline ? '' : 'none';
     trkSearch.placeholder = sel.via === 'server'
-      ? 'Filter name, track, car…'
-      : (sel.via === 'local' ? 'Filter your servers…'
-        : (sel.via === 'roam' ? 'Filter places…' : 'Filter tracks…'));
+      ? tt('Filter name, track, car…')
+      : (sel.via === 'local' ? tt('Filter your servers…')
+        : (sel.via === 'roam' ? tt('Filter places…') : tt('Filter tracks…')));
   }
 
   function paintVia() {
@@ -2179,28 +2184,24 @@ async function drivePage() {
       const s = serverOf();
       const meta = d.servers_meta || {};
       hint.textContent = s
-        ? `Sets your car to one this server allows, then joins `
-          + `${s.server_ip}:${s.server_tcp_port}.`
-        : (meta.hint || 'Pick a public server. Refresh list fetches the '
-          + 'latest from the lobby in a few seconds.');
-      driveBtn.textContent = 'Join';
+        ? tt('Sets your car to one this server allows, then joins.')
+        : (tt(meta.hint || '') || tt('Pick a public server and an allowed car, then Join.'));
+      driveBtn.textContent = tt('Join');
       pwField.style.display = (s && s.locked) ? '' : 'none';
     } else if (sel.via === 'local') {
       const s = localOf();
       hint.textContent = s
-        ? ((s.running ? 'Joins ' : 'Starts then joins ')
-          + `127.0.0.1:${s.tcp_port} as [ACECM] ${s.name}. `
-          + 'The lobby row uses this profile\'s track and cars.')
-        : 'Create a server on the Servers tab, then pick it here.';
-      driveBtn.textContent = s && !s.running ? 'Start & Join' : 'Join';
+        ? tt('Join starts the server if it is stopped, lists it in the lobby and opens Multiplayer.')
+        : tt('No servers of your own yet. Create one in My servers, then come back.');
+      driveBtn.textContent = s && !s.running ? tt('Start & Join') : tt('Join');
       pwField.style.display = (s && s.locked) ? '' : 'none';
     } else if (sel.via === 'roam') {
       pwField.style.display = 'none';
-      driveBtn.textContent = 'Drive';
+      driveBtn.textContent = tt('Drive');
     } else {
       pwField.style.display = 'none';
       hint.textContent = SP_HINT;
-      driveBtn.textContent = 'Drive';
+      driveBtn.textContent = tt('Drive');
       paintExtras();
     }
     paintTracks();
@@ -2226,12 +2227,12 @@ async function drivePage() {
 
   function idleLabel() {
     if (sel.via === 'local')
-      return (localOf() && !localOf().running) ? 'Start & Join' : 'Join';
-    return sel.via === 'server' ? 'Join' : 'Drive';
+      return (localOf() && !localOf().running) ? tt('Start & Join') : tt('Join');
+    return sel.via === 'server' ? tt('Join') : tt('Drive');
   }
   async function stopJob() {
     const x = await api('drive/cancel', {});
-    if (!x.ok) toast(x.error || 'Could not stop', true);
+    if (!x.ok) toast(x.error || tt('Could not stop'), true);
     liveKick();
   }
   /* Is something else picked than what the running Drive goes to? Then the
@@ -2254,7 +2255,7 @@ async function drivePage() {
     const busy = jobBusy(r);
     const other = busy && elsewhere(r);
     driveBtn.disabled = busy && !other;
-    driveBtn.textContent = other ? (sel.via === 'server' || sel.via === 'local' ? 'Join this instead' : 'Drive this instead')
+    driveBtn.textContent = other ? (sel.via === 'server' || sel.via === 'local' ? tt('Join this instead') : tt('Drive this instead'))
       : busy ? (JOB_STEP[phase] || r.hint || phase) + '…' : idleLabel();
   }
   /* Everything the job reports arrives through the live feed now, so there
@@ -2271,7 +2272,7 @@ async function drivePage() {
       onRetry: async () => {
         if (r.kind === 'capture') {
           const x = await api('drive/capture', {});
-          if (!x.ok) toast(x.error || 'Could not start', true);
+          if (!x.ok) toast(x.error || tt('Could not start'), true);
           liveKick();
         } else driveBtn.onclick();
       },
@@ -2280,30 +2281,30 @@ async function drivePage() {
     // carries everything about a job
     if (busy || !stepsBox.hidden) st.textContent = '';
     else if (r.game_running) st.textContent = sel.via === 'server' || sel.via === 'local'
-      ? 'The game is open: Join takes it there.'
-      : 'The game is open: Drive goes on with it.';
+      ? tt('The game is open: Join takes it there.')
+      : tt('The game is open: Drive goes on with it.');
     else st.textContent = sel.via === 'local'
-      ? 'Pick your ACECM server and an allowed car, then Join.'
+      ? tt('Pick your ACECM server and an allowed car, then Join.')
       : (sel.via === 'server'
-        ? 'Pick a public server and an allowed car, then Join.'
-        : (sel.via === 'roam' ? 'Pick a car and a start place, then Drive.'
-          : 'Pick a car and track, then Drive.'));
+        ? tt('Pick a public server and an allowed car, then Join.')
+        : (sel.via === 'roam' ? tt('Pick a car and a start place, then Drive.')
+          : tt('Pick a car and track, then Drive.')));
     // a finished list capture brings new servers: rebuild once for it
     if (r.kind === 'capture' && phase === 'launched' && (r.captured || 0) > 0
-        && drivePage._reloadedFor !== r.started) {
-      drivePage._reloadedFor = r.started;
-      setTimeout(() => { if (_page === 'drive') drivePage(); }, 500);
+        && driveScreen._reloadedFor !== r.started) {
+      driveScreen._reloadedFor = r.started;
+      setTimeout(driveAgain, 500);
     }
   }
 
   async function joinInEvoview(replace) {
     const s = sel.via === 'local' ? localOf() : serverOf();
-    if (!s) { toast('Pick a server first', true); return; }
+    if (!s) { toast(tt('Pick a server first'), true); return; }
     const addr = sel.via === 'local' ? `127.0.0.1:${s.tcp_port}` : `${s.server_ip}:${s.server_tcp_port}`;
     const c = carOf(sel.car);
-    if (!c || !c.model) { toast('Pick a car first', true); return; }
+    if (!c || !c.model) { toast(tt('Pick a car first'), true); return; }
     const allow = allowedCars();
-    if (allow && !carAllowed(c, allow)) { toast('This server does not allow that car - pick one it does', true); return; }
+    if (allow && !carAllowed(c, allow)) { toast(tt('This server does not allow that car - pick one it does'), true); return; }
     // the evoview tab's saved profile: its knobs and Driver name, not changed
     // by this (the backend is told not to save it)
     const cfg = await api('config');
@@ -2322,33 +2323,32 @@ async function drivePage() {
     const r = await api('evoview/launch', { profile, env, replace: !!replace, no_save: true });
     evoBtn.disabled = false;
     if (r && r.busy) {
-      if (await ask('evoview is already running (' + (r.error || '') + ').\n\nStop it and join '
-                    + (s.name || addr) + ' instead?', 'Restart')) joinInEvoview(true);
+      if (await ask(tt('evoview is already running ({why}).\n\nStop it and join {name} instead?',
+        { why: r.error || '', name: s.name || addr }), tt('Restart'))) joinInEvoview(true);
       return;
     }
-    if (!r || !r.ok) { toast((r && r.error) || 'evoview could not start', true); return; }
-    toast('Joining ' + (s.name || addr) + ' in evoview - the server\'s track loads first');
+    if (!r || !r.ok) { toast((r && r.error) || tt('evoview could not start'), true); return; }
+    toast(tt('Joining {name} in evoview - the server\'s track loads first', { name: s.name || addr }));
   }
   evoBtn.onclick = () => joinInEvoview(false);
 
   driveBtn.onclick = async () => {
-    if (!sel.car) { toast('Pick a car first', true); return; }
+    if (!sel.car) { toast(tt('Pick a car first'), true); return; }
     if (sel.via === 'server' && !sel.server_ip && !sel.server_id) {
-      toast('Pick a public server first', true); return;
+      toast(tt('Pick a public server first'), true); return;
     }
     const via = sel.via;
     if (via === 'local' && !sel.local_id) {
-      toast('Pick one of your ACECM servers first', true); return;
+      toast(tt('Pick one of your ACECM servers first'), true); return;
     }
     // a map you do not have: say so before the game tries to load it
     if (via === 'server') {
       const s = serverOf();
       if (s && driveLocal && driveLocal.track_map && !ownTrack(s)
-          && !await ask(`This server runs "${s.track}", and no map of that name is installed here.\n\n`
-            + 'If you have it under another name, go on. If not, use Get content on the server first.', 'Join anyway')) return;
+          && !await ask(tt('This server runs "{track}", and no map of that name is installed here.\n\nIf you have it under another name, go on. If not, use Get content on the server first.', { track: s.track }), tt('Join anyway'))) return;
     }
     driveBtn.disabled = true;
-    driveBtn.textContent = 'Starting…';
+    driveBtn.textContent = tt('Starting…');
     const r = await api('drive', {
       via,
       local_id: sel.local_id,
@@ -2387,16 +2387,16 @@ async function drivePage() {
     });
     if (!r.ok) {
       driveBtn.disabled = false;
-      driveBtn.textContent = sel.via === 'server' ? 'Join' : 'Drive';
-      st.innerHTML = `<b style="color:var(--red)">${esc(r.error || 'failed')}</b>`;
+      driveBtn.textContent = sel.via === 'server' ? tt('Join') : tt('Drive');
+      st.innerHTML = `<b style="color:var(--red)">${esc(r.error || 'Failed')}</b>`;
       return;
     }
     liveKick();
   };
   // a capture that finished BEFORE this page was built must not trigger
   // the rebuild-once below on first paint
-  if (live.snap && live.snap.drive && drivePage._reloadedFor === undefined)
-    drivePage._reloadedFor = live.snap.drive.started;
+  if (live.snap && live.snap.drive && driveScreen._reloadedFor === undefined)
+    driveScreen._reloadedFor = live.snap.drive.started;
   livePage('drive', s => {
     onDrive(s.drive);
     // a newer list landed (background refresh or Refresh list): swap it in

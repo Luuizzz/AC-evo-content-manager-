@@ -53,18 +53,27 @@ fn safe_rel(rel: &str) -> Option<PathBuf> {
     if out.as_os_str().is_empty() { None } else { Some(out) }
 }
 
+/// The style sheets and scripts index.html takes from its own folder: where
+/// the name stands in the text, and the file.
+fn linked(raw: &str, web: &Path) -> Vec<(std::ops::Range<usize>, PathBuf)> {
+    let re = regex_lite::Regex::new(r#"\s(?:href|src)=["']([A-Za-z0-9._/-]+\.(?:css|js))["']"#).unwrap();
+    re.captures_iter(raw).filter_map(|c| {
+        let m = c.get(1)?;
+        let f = web.join(safe_rel(m.as_str().strip_prefix('/').unwrap_or(m.as_str()))?);
+        f.is_file().then_some((m.range(), f))
+    }).collect()
+}
+
 /// Names the UI files by what is IN them, so the browser may keep them (and
 /// their compiled code) between starts and still never paints an old one.
-fn cache_tag(web: &Path) -> String {
-    let mut files: Vec<PathBuf> = ["style.css", "redesign.css", "skin.css"].iter().map(|n| web.join(n)).collect();
-    if let Ok(rd) = std::fs::read_dir(web.join("js")) {
-        files.extend(rd.flatten().map(|e| e.path()).filter(|p| p.extension().and_then(|x| x.to_str()) == Some("js")));
-    }
+fn cache_tag(web: &Path, links: &[(std::ops::Range<usize>, PathBuf)]) -> String {
+    let mut files: Vec<&PathBuf> = links.iter().map(|(_, f)| f).collect();
     files.sort();
+    files.dedup();
     let mut h = sha1_smol::Sha1::new();
     for f in files {
-        h.update(f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().as_bytes());
-        h.update(&std::fs::read(&f).unwrap_or_default());
+        h.update(f.strip_prefix(web).unwrap_or(f).to_string_lossy().as_bytes());
+        h.update(&std::fs::read(f).unwrap_or_default());
     }
     h.digest().to_string()[..16].to_string()
 }
@@ -78,26 +87,18 @@ fn theme() -> String {
         .take(24).collect()
 }
 
-fn index_html(raw: String, tag: &str) -> String {
-    let mut s = raw
-        .replace(r#"href="/style.css""#, &format!(r#"href="/style.css?v={tag}""#))
-        .replace(r#"href="/redesign.css""#, &format!(r#"href="/redesign.css?v={tag}""#))
-        .replace(r#"href="/skin.css""#, &format!(r#"href="/skin.css?v={tag}""#));
-    // every UI script (web/js/NN-*.js)
-    let mut out = String::with_capacity(s.len() + 512);
-    let needle = r#"src="/js/"#;
-    while let Some(i) = s.find(needle) {
-        let start = i + needle.len();
-        let end = match s[start..].find('"') { Some(e) => start + e, None => break };
-        let name = &s[start..end];
-        out.push_str(&s[..end]);
-        if name.ends_with(".js") && !name.contains('?') {
-            out.push_str("?v=");
-            out.push_str(tag);
-        }
-        s = s[end..].to_string();
+fn index_html(raw: &str, web: &Path) -> String {
+    let links = linked(raw, web);
+    let tag = cache_tag(web, &links);
+    let mut out = String::with_capacity(raw.len() + 1024);
+    let mut done = 0;
+    for (r, _) in links {
+        out.push_str(&raw[done..r.end]);
+        out.push_str("?v=");
+        out.push_str(&tag);
+        done = r.end;
     }
-    out.push_str(&s);
+    out.push_str(&raw[done..]);
     out.replace("__ACECM_THEME__", &theme())
 }
 
@@ -113,7 +114,7 @@ pub fn serve(path: &str, query: &str) -> Response {
     // ⚠ kept only under the name index.html gave it (?v=<what is in it>)
     let keep = if query.starts_with("v=") { "max-age=31536000, immutable" } else { "no-store" };
     let body: Vec<u8> = if rel == Path::new("index.html") {
-        index_html(String::from_utf8_lossy(&bytes).into_owned(), &cache_tag(&web)).into_bytes()
+        index_html(&String::from_utf8_lossy(&bytes), &web).into_bytes()
     } else {
         bytes
     };
@@ -139,5 +140,40 @@ pub async fn run(listener: tokio::net::TcpListener) {
     let app = Router::new().fallback(answer).into_make_service_with_connect_info::<SocketAddr>();
     if let Err(e) = axum::serve(listener, app).await {
         eprintln!("http server stopped: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_linked_file_gets_its_version() {
+        let web = crate::safefs::test_dir().join(format!("web_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&web);
+        std::fs::create_dir_all(web.join("js")).unwrap();
+        for f in ["style.css", "new.css", "js/a.js", "js/unused.js"] {
+            std::fs::write(web.join(f), f).unwrap();
+        }
+        let raw = r#"<link rel="stylesheet" href="/style.css"><link href="new.css"><script src="/js/a.js"></script><script src="/gone.js"></script><script src="//cdn/a.js"></script><script src="/../a.js"></script><script src="https://x/a.js"></script><b>é</b>"#;
+        let page = |f: &str, text: &str| { std::fs::write(web.join(f), text).unwrap(); index_html(raw, &web) };
+        let tag = |s: &str| s.split("?v=").nth(1).unwrap()[..16].to_string();
+        let a = page("style.css", "1");
+        let t = tag(&a);
+        assert_eq!(a, raw.replace("/style.css", &format!("/style.css?v={t}")).replace("new.css", &format!("new.css?v={t}")).replace("/js/a.js", &format!("/js/a.js?v={t}")));
+        let b = tag(&page("new.css", "2"));
+        let c = tag(&page("js/a.js", "3"));
+        assert!(t != b && b != c && c == tag(&page("js/unused.js", "4")));
+        let _ = std::fs::remove_dir_all(&web);
+    }
+
+    /// Nothing the page links stays without a version.
+    #[test]
+    fn the_page_itself() {
+        let web = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("acecm").join("web");
+        let raw = std::fs::read_to_string(web.join("index.html")).unwrap();
+        let out = index_html(&raw, &web);
+        assert!(!out.contains(".js\"") && !out.contains(".css\""));
+        assert!(out.matches("?v=").count() >= 4);
     }
 }

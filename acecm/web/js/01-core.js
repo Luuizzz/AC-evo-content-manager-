@@ -3,21 +3,24 @@
    The UI was one 6,600-line app.js. It is now these ordered classic
    scripts, loaded by index.html in number order, sharing ONE global scope:
 
+     00-i18n        t(), the Spanish dictionary, numbers and dates
      01-core        helpers, api(), toast, the live feed, job steps, strip
-     02-drive       Play
+     02-drive       Drive, and Online > Join (the same page, two halves)
      03-shared      small shared painters + the attention banner
-     04-servers     Host > Servers (and the server editor)
-     05-cars        Content > Cars
-     06-tracks      Content > Tracks
-     07-backend     Diagnostics > Lobby proxy
-     08-settings    Settings
-     09-content     Content > Install & share, drag-drop, the progress bar
-     11-gamesettings Settings > Game settings
+     04-servers     Online > My servers (and the server editor)
+     04a-query      the filter language (pure)
+     04b-library    list + detail template: filter, views, menus, marks
+     05-cars        Cars
+     06-tracks      Tracks
+     07-backend     Settings > Lobby proxy
+     08-settings    Settings > ACECM
+     09-content     Workshop > Mods and sharing, drag-drop, the progress bar
+     11-gamesettings Settings > Game
      12-remote      fetching content from other people's servers
-     14-logs        Diagnostics > Logs
-     14b-home       Home
-     14c-convert    Convert
-     14d-evoview    evoview > Drive / Controls / Graphics
+     14-logs        Settings > Log
+     14c-convert    Workshop > Convert
+     14d-evoview    Workshop > evoview, and Replays
+     14e-maps       Workshop > Track editor
      15-nav         pages, sections, router, themes - and boot (keep LAST)
 
    ⚠ Not ES modules, on purpose: pages call each other by bare name and the
@@ -53,10 +56,11 @@ function askForToken() {
   try { localStorage.setItem(TOKEN_KEY, t.trim()); } catch (e) {}
   return true;
 }
-async function api(path, body) {
+/* quiet: an error is the caller's to show (or to live without). */
+async function api(path, body, how) {
   const opt = body ? { method: 'POST', body: JSON.stringify(body) } : {};
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 12000);
+  const timer = setTimeout(() => ctrl.abort(), 12000);
   const tok = adminToken();
   const headers = tok ? { 'X-ACECM-Token': tok } : {};
   try {
@@ -66,47 +70,37 @@ async function api(path, body) {
     /* 401 means the token is missing or stale. Ask once and retry, rather
        than showing the same error on every panel of the page. */
     if (r.status === 401 && j && j.need_token) {
-      if (askForToken()) return api(path, body);
+      if (askForToken()) return api(path, body, how);
       return j;
     }
     // confirm: the caller asks; measuring: not done yet, no error
-    if (j && j.error && !j.confirm && !j.measuring) toast(j.error, true);
+    if (j && j.error && !j.confirm && !j.measuring && !(how && how.quiet)) toast(j.error, true);
     return j;
   } catch (e) {
     const msg = (e && e.name === 'AbortError')
       ? (path + ' timed out') : String(e && e.message || e);
     return { error: msg };
   } finally {
-    clearTimeout(t);
+    clearTimeout(timer);
   }
 }
-/* ---- the RGB theme's colours -------------------------------------------
-   Moves the paused animation of redesign.css on, by the clock: smoothly
-   while you use the window, slower while another one is in front, slower
-   still while the game runs. Nothing runs with any other theme, or hidden. */
-let _rgbT = null;
-function rgbStep() {
-  clearTimeout(_rgbT);
-  const root = document.documentElement;
-  if (root.dataset.theme !== 'rgb') { root.style.animationDelay = ''; return; }
-  if (document.hidden) return;
-  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  const loop = calm ? 60000 : 10000;
-  root.style.animationDelay = '-' + (Date.now() % loop) + 'ms';
-  const game = live.snap && live.snap.drive && live.snap.drive.game_running;
-  _rgbT = setTimeout(rgbStep, game ? 1000 : calm || !document.hasFocus() ? 250 : 80);
-}
-['focus', 'blur'].forEach(e => addEventListener(e, () => rgbStep()));
-document.addEventListener('visibilitychange', () => rgbStep());
+/* action: [label, fn], for what can be undone. */
 let toastT;
-function toast(msg, bad) {
-  const t = $('#toast');
-  if (!t) return;
-  t.textContent = msg;
-  t.style.borderLeftColor = bad ? 'var(--red)' : 'var(--accent)';
-  t.classList.add('show');
+function toast(msg, bad, action) {
+  const box = $('#toast');
+  if (!box) return;
+  box.textContent = msg;
+  box.classList.toggle('bad', !!bad);
+  box.style.pointerEvents = action ? 'auto' : '';
+  if (action) {
+    const b = el('button', 'mini', esc(action[0]));
+    b.style.marginLeft = '12px';
+    b.onclick = () => { box.classList.remove('show'); box.style.pointerEvents = ''; action[1](); };
+    box.append(b);
+  }
+  box.classList.add('show');
   clearTimeout(toastT);
-  toastT = setTimeout(() => t.classList.remove('show'), 3200);
+  toastT = setTimeout(() => { box.classList.remove('show'); box.style.pointerEvents = ''; }, action ? 7000 : 3200);
 }
 
 /* ----------------------------------------------------------- live feed --
@@ -274,17 +268,17 @@ function updatePopup(ver) {
   _updShown = ver;
   const card = el('div', 'upd-pop');
   card.setAttribute('role', 'status');
-  card.innerHTML = `<button class="upd-x" title="Dismiss" aria-label="Dismiss">×</button>
-    <b>ACECM ${esc(ver)} is available</b>
-    <div class="tiny dim">You have ${esc(live.version || '')}. Updating restarts ACECM.</div>
-    <div class="row"><button class="sm primary upd-go">Update</button>
-      <button class="sm upd-later">Later</button></div>`;
+  card.innerHTML = `<button class="upd-x" title="${esc(t('Dismiss'))}" aria-label="${esc(t('Dismiss'))}">×</button>
+    <b>${esc(t('ACECM {v} is available', { v: ver }))}</b>
+    <div class="tiny dim">${esc(t('You have {v}. Updating restarts ACECM.', { v: live.version || '' }))}</div>
+    <div class="row"><button class="sm primary upd-go">${esc(t('Update'))}</button>
+      <button class="sm upd-later">${esc(t('Later'))}</button></div>`;
   const close = (dismiss) => {
     if (dismiss) { try { localStorage.setItem('acecm.upd.dismissed', ver); } catch (e) { /* no storage */ } }
-    clearTimeout(t);
+    clearTimeout(timer);
     card.remove();
   };
-  const t = setTimeout(() => close(false), UPD_SHOW_MS);
+  const timer = setTimeout(() => close(false), UPD_SHOW_MS);
   card.querySelector('.upd-x').onclick = () => close(true);
   card.querySelector('.upd-later').onclick = () => close(true);
   card.querySelector('.upd-go').onclick = () => { close(false); installUpdate(ver); };
@@ -350,21 +344,19 @@ function paintSideStat(s) {
   const up = (s.servers || []).filter(v => v.running);
   const lines = [
     [px.up ? (px.ours === false ? 'bad' : 'ok') : 'bad',
-     px.up ? (px.ours === false ? 'Lobby proxy · not ours' : 'Lobby proxy · ready')
-           : 'Lobby proxy · down'],
+     t(px.up ? (px.ours === false ? 'Lobby proxy is not ours' : 'Lobby proxy ready') : 'Lobby proxy down')],
     [jobBusy(d) ? 'busy' : (d.game_running ? 'ok' : ''),
-     jobBusy(d) ? 'Game · ' + (JOB_STEP[d.phase] || 'working').toLowerCase()
-                : (d.game_running ? 'Game · running' : 'Game · closed')],
-    [up.length ? 'ok' : '', up.length === 1 ? (up[0].name || 'Server') + ' · live'
-                         : (up.length ? up.length + ' servers live' : 'No server running')],
+     t(jobBusy(d) ? (JOB_STEP[d.phase] || 'Working') : (d.game_running ? 'Game running' : 'Game closed'))],
+    [up.length ? 'ok' : '', up.length === 1 ? t('{name} live', { name: up[0].name || t('Server') })
+                         : (up.length ? t('{n} servers live', { n: up.length }) : t('No server running'))],
   ];
-  const key = JSON.stringify([lines, live.version, live.update]);
+  const key = JSON.stringify([lines, live.version, live.update, langNow()]);
   if (box.dataset.key === key) return;
   box.dataset.key = key;
-  box.innerHTML = lines.map(([c, t]) =>
-    `<div class="ln"><i class="${c}"></i><span>${esc(t)}</span></div>`).join('')
+  box.innerHTML = lines.map(([c, text]) =>
+    `<div class="ln"><i class="${c}"></i><span>${esc(text)}</span></div>`).join('')
     + (live.version ? `<div class="ver">v${esc(live.version)}</div>` : '')
-    + (live.update ? `<button class="sm upd-btn" data-v="${esc(live.update)}">Update to ${esc(live.update)}</button>` : '');
+    + (live.update ? `<button class="sm upd-btn" data-v="${esc(live.update)}">${esc(t('Update to {v}', { v: live.update }))}</button>` : '');
   const ub = box.querySelector('.upd-btn');
   if (ub) ub.onclick = () => installUpdate(ub.dataset.v);
 }
@@ -379,19 +371,21 @@ function paintActivity(s) {
   const d = s.drive || {};
   const steps = d.steps || [];
   const cur = steps[steps.length - 1];
-  if (jobBusy(d) && _page !== 'drive') {
-    const t = cur ? liveNow() - cur.at : 0;
-    chips.push({ cls: t > JOB_SLOW ? 'warn' : 'busy', go: 'drive',
-      text: `${JOB_KIND[d.kind] || 'Working'} · `
-        + `${JOB_STEP[d.phase] || d.hint || d.phase} · ${fmtSecs(t)}` });
+  // a server job is shown on Online, a single-player one on Drive
+  const jobPage = ['local', 'server', 'capture'].includes(d.kind) ? 'online' : 'drive';
+  const onJob = _page === 'drive' || _page === 'online';
+  if (jobBusy(d) && !onJob) {
+    const secs = cur ? liveNow() - cur.at : 0;
+    chips.push({ cls: secs > JOB_SLOW ? 'warn' : 'busy', go: jobPage,
+      text: `${t(JOB_KIND[d.kind] || 'Working')}: ${t(JOB_STEP[d.phase] || d.hint || d.phase)}, ${fmtSecs(secs)}` });
   } else if (d.phase === 'failed' && d.started > _actFailSeen
-             && _page !== 'drive') {
-    chips.push({ cls: 'bad', go: 'drive', dismiss: () => { _actFailSeen = d.started; },
-      text: `${JOB_KIND[d.kind] || 'Drive'} failed: ${d.fault || 'see Drive'}` });
+             && !onJob) {
+    chips.push({ cls: 'bad', go: jobPage, dismiss: () => { _actFailSeen = d.started; },
+      text: t('{what} failed: {why}', { what: t(JOB_KIND[d.kind] || 'Drive'), why: d.fault || t('see Drive') }) });
   }
   const c = s.compress || {};
   if (c.active) chips.push({ cls: 'busy', go: 'settings',
-    text: (c.undo ? 'Uncompressing' : 'Compressing') + ' the mods folder…' });
+    text: t(c.undo ? 'Uncompressing the mods folder…' : 'Compressing the mods folder…') });
   // cars on their way into the running game (liveadd.rs)
   for (const c of s.live_cars || []) {
     const end = c.state !== 'run' && c.state !== 'wait';
@@ -403,22 +397,22 @@ function paintActivity(s) {
                                  ['covers', 'Decoding track covers', 'tracks']]) {
     const j = s[k] || {};
     if (j.state === 'running') chips.push({ cls: 'busy', go: page,
-      text: `${what} ${j.done || 0}/${j.total || '?'}` });
+      text: `${t(what)} ${j.done || 0}/${j.total || '?'}` });
   }
   const px = s.proxy || {};
   if (d.game_running && px.up === false) {
-    chips.push({ cls: 'bad', text: 'Lobby proxy is down — the in-game server '
-      + 'list will be empty', action: ['Start it', 'backend/ensure'] });
+    chips.push({ cls: 'bad', text: t('The lobby proxy is down, so the in-game server list will be empty'),
+      action: [t('Start it'), 'backend/ensure'] });
   } else if (d.game_running && px.up && px.ours === false) {
-    chips.push({ cls: 'warn', text: 'The lobby proxy is serving another '
-      + 'ACECM\'s servers', action: ['Use mine', 'backend/ensure'] });
+    chips.push({ cls: 'warn', text: t('The lobby proxy is serving another ACECM\'s servers'),
+      action: [t('Use mine'), 'backend/ensure'] });
   }
   // (running servers are shown in the sidebar status card, not here)
   for (const v of s.servers || []) {
     if (v.starting) chips.push({ cls: 'busy', go: 'servers',
-      text: `Starting ${v.name || 'server'}…` });
+      text: t('Starting {name}…', { name: v.name || t('Server') }) });
     else if (v.start_error) chips.push({ cls: 'bad', go: 'servers',
-      text: `${v.name || 'Server'} did not start: ${v.start_error}` });
+      text: t('{name} did not start: {why}', { name: v.name || t('Server'), why: v.start_error }) });
   }
   // ⚠ rebuilt only when the text changes - this runs every second
   const key = JSON.stringify(chips.map(c => [c.cls, c.text]));
@@ -436,14 +430,14 @@ function paintActivity(s) {
         ev.stopPropagation();
         a.disabled = true;
         const r = await api(c.action[1], {});
-        toast(r.ok ? 'Lobby proxy started' : (r.error || 'failed'), !r.ok);
+        toast(r.ok ? t('Lobby proxy started') : (r.error || 'failed'), !r.ok);
         liveKick();
       };
       b.append(a);
     }
     if (c.dismiss) {
       const x = el('button', 'mini ghost', '×');
-      x.title = 'Dismiss';
+      x.title = t('Dismiss');
       x.onclick = ev => { ev.stopPropagation(); c.dismiss(); paintActivity(live.snap); };
       b.append(x);
     }
@@ -481,7 +475,7 @@ function paintJobSteps(box, d, opts) {
     if (isLast && busy) state = 'now';
     else if (isLast && d.phase === 'failed') state = 'bad';
     else if (isLast && d.phase === 'cancelled') state = 'stop';
-    return { state, label: JOB_STEP[x.phase] || x.phase, hint: x.hint || '',
+    return { state, label: t(JOB_STEP[x.phase] || x.phase), hint: x.hint || '',
              secs: until - x.at };
   });
   // the road ahead, dimmed - only while it is still moving
@@ -492,7 +486,7 @@ function paintJobSteps(box, d, opts) {
     const lastSeen = Math.max(-1, ...work.map(x => plan.indexOf(x.phase)));
     plan.slice(Math.max(at, lastSeen) + 1)
       .filter(p => !seen.has(p))
-      .forEach(p => rows.push({ state: 'todo', label: JOB_STEP[p] || p,
+      .forEach(p => rows.push({ state: 'todo', label: t(JOB_STEP[p] || p),
                                 hint: '', secs: null }));
   }
   const key = JSON.stringify([rows.map(r => [r.state, r.label, r.hint,
@@ -502,7 +496,7 @@ function paintJobSteps(box, d, opts) {
   box.dataset.key = key;
   box.innerHTML = '';
   const head = el('div', 'jobhead');
-  head.append(el('b', null, esc(JOB_KIND[d.kind] || 'Drive')));
+  head.append(el('b', null, esc(t(JOB_KIND[d.kind] || 'Drive'))));
   const tot = work.length ? endAt - work[0].at : 0;
   head.append(el('span', 'tiny dim', fmtSecs(tot)));
   box.append(head);
@@ -521,30 +515,29 @@ function paintJobSteps(box, d, opts) {
   const cur = rows.find(r => r.state === 'now');
   if (cur && cur.secs > JOB_SLOW) {
     box.append(el('div', 'jobnote warn',
-      'This step is taking longer than usual. If the game is sitting on a '
-      + 'menu, Stop and try again.'));
+      esc(t('This step is taking longer than usual. If the game is sitting on a menu, Stop and try again.'))));
   }
   if (d.phase === 'failed') {
-    box.append(el('div', 'jobnote bad', esc(d.fault || 'It stopped without saying why.')));
+    box.append(el('div', 'jobnote bad', esc(d.fault || t('It stopped without saying why.'))));
   } else if (d.phase === 'launched') {
-    box.append(el('div', 'jobnote ok', esc(d.hint || 'Done')));
+    box.append(el('div', 'jobnote ok', esc(d.hint || t('Done'))));
   } else if (d.phase === 'cancelled') {
-    box.append(el('div', 'jobnote', 'Stopped.'));
+    box.append(el('div', 'jobnote', t('Stopped.')));
   }
   const btns = el('div', 'row jobbtns');
   if (busy && opts.onStop) {
-    const b = el('button', 'mini', d.stopping ? 'Stopping…' : 'Stop');
+    const b = el('button', 'mini', t(d.stopping ? 'Stopping…' : 'Stop'));
     b.disabled = !!d.stopping;
     b.onclick = () => { b.disabled = true; opts.onStop(); };
     btns.append(b);
   }
   if ((d.phase === 'failed' || d.phase === 'cancelled') && opts.onRetry) {
-    const b = el('button', 'mini primary', 'Try again');
+    const b = el('button', 'mini primary', t('Try again'));
     b.onclick = () => opts.onRetry();
     btns.append(b);
   }
   if (d.phase === 'failed') {
-    const b = el('button', 'mini ghost', 'Open logs');
+    const b = el('button', 'mini ghost', t('Open logs'));
     b.onclick = () => go('logs');
     btns.append(b);
   }
