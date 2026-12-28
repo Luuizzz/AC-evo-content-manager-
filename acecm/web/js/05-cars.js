@@ -172,7 +172,7 @@ function carsPanel(box, view) {
   f.mine('car');
   f.toggles(t('Only'), [[t('Favourites'), 'fav', 'fav:yes'], [t('Mods'), 'mod', 'mod:yes'], [t('Not launched yet'), 'driven', 'driven:0'],
     ...(view.picking ? [] : [[t('Broken'), 'broken', 'broken:yes']])]);
-  f.example('brand:bmw power>400 drive:rwd #gt3');
+  f.example(t('brand:bmw power>400 drive:rwd #gt3'));
 }
 
 /* Drive with this car: the page takes over everything else from last time. */
@@ -488,7 +488,7 @@ function carsList(items) {
     key: m => m.model, metaKey: carKey, name: m => m.name, plain: carPlain,
     issue: m => { const i = carIssue(m); return i && `${i.title}. ${i.why}`; },
     thumb: carThumb, sorts: carSorts(), chip: carChip, panel: carsPanel,
-    placeholder: t('Filter cars, for example {ex}', { ex: 'brand:bmw power>400 #gt3' }),
+    placeholder: t('Filter cars, for example {ex}', { ex: t('brand:bmw power>400 #gt3') }),
     count: (n, all) => (n === all ? (n === 1 ? t('1 car') : t('{n} cars', { n: fmtNum(n) })) : t('{n} of {total}', { n: fmtNum(n), total: t('{n} cars', { n: fmtNum(all) }) })),
     views: () => {
       const bad = items().filter(carIssue).length;

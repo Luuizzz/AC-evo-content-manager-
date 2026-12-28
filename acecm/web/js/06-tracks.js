@@ -47,7 +47,7 @@ function tracksPanel(box, view) {
   f.range('length');
   f.mine('track');
   f.toggles(t('Only'), [[t('Favourites'), 'fav', 'fav:yes'], [t('Mods'), 'mod', 'mod:yes'], [t('Not launched yet'), 'driven', 'driven:0']]);
-  f.example('length>5 mod:no #drift');
+  f.example(t('length>5 mod:no #drift'));
 }
 function tracksEmpty(x) {
   if (!tracksData.list.length) return { title: t('No tracks yet'), text: t('ACECM did not find the game\'s tracks. Check the game folder in Settings, or install a mod.'), action: [t('Open Settings'), () => go('settings')] };
@@ -68,7 +68,7 @@ function tracksList(items) {
     rowName: (x, grouped) => (grouped ? esc(x.layout || x.track) : `<b>${esc(x.track)}</b>` + (x.layout ? ' ' + esc(x.layout) : '')),
     groupNote: g => (many.get(g) > 1 ? t('{n} layouts', { n: many.get(g) }) : ''),
     thumb: trackPic, sorts: trackSorts(), chip: x => fieldChip(TRACK_FIELDS, x), panel: tracksPanel, empty: tracksEmpty,
-    placeholder: t('Filter tracks, for example {ex}', { ex: 'nurburgring length>5 #drift' }),
+    placeholder: t('Filter tracks, for example {ex}', { ex: t('nurburgring length>5 #drift') }),
     count: (n, all) => (n === all ? (n === 1 ? t('1 layout') : t('{n} layouts', { n })) : t('{n} of {total}', { n, total: t('{n} layouts', { n: all }) })),
     views: readyViews,
   };
