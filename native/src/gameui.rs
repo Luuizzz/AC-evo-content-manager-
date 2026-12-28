@@ -212,6 +212,10 @@ pub fn js_value(msg: &Value) -> Value {
         };
         return json!({"ok": false, "error": format!("{text} {desc}").trim()});
     }
+    // (the page went away under the script, or its answer was dropped)
+    if let Some(e) = msg.pointer("/error/message").and_then(|v| v.as_str()) {
+        return json!({"ok": false, "error": format!("the game's page: {e}")});
+    }
     let r = res.get("result").cloned().unwrap_or(json!({}));
     let v = match r.get("value") {
         Some(v) => v.clone(),
@@ -223,6 +227,42 @@ pub fn js_value(msg: &Value) -> Value {
 /// evaluate + js_value; an error becomes {"ok": false, "error": ...}
 fn run(expr: &str, page: &str, timeout: f64, attempts: u32, gesture: bool) -> Result<Value, String> {
     evaluate(expr, page, timeout, attempts, gesture).map(|m| js_value(&m))
+}
+
+/// A script that waits for the game. ⚠ Not with awaitPromise: the inspector
+/// gives an empty answer when the page changes under it (Single Player just
+/// opened) or drops the wait. Its answer is left in the page and asked for;
+/// a page that no longer knows of it is told again.
+fn ask(call: &str, timeout: f64) -> Result<Value, String> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let end = std::time::Instant::now() + Duration::from_secs_f64(timeout);
+    let mut last = String::from("no answer");
+    for _ in 0..4 {
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let start = format!("(function(){{var a=window.__acecm_ask={{n:{n},s:'wait',r:''}};{call}.then(\
+            function(r){{a.r=String(r);a.s='ok'}},function(e){{a.r=String(e&&(e.message||e.response)||e);a.s='bad'}});return 'asked'}})()");
+        match run(&start, &menu_page(), 6.0, 1, false) {
+            Ok(v) if ok_str(&v).as_deref() == Some("asked") => {}
+            Ok(v) => last = v.get("error").and_then(|e| e.as_str()).unwrap_or("no answer").to_string(),
+            Err(e) => last = e,
+        }
+        let mut lost = 0;
+        while std::time::Instant::now() < end && lost < 3 {
+            std::thread::sleep(Duration::from_millis(200));
+            let look = format!("(function(){{var a=window.__acecm_ask;return a&&a.n==={n}?a.s+':'+a.r:'lost:'}})()");
+            let got = run(&look, &menu_page(), 4.0, 1, false).ok().and_then(|v| ok_str(&v)).unwrap_or_default();
+            match got.split_once(':') {
+                Some(("ok", r)) => return Ok(json!({"ok": true, "value": r})),
+                Some(("bad", r)) => return Ok(json!({"ok": false, "error": r})),
+                Some(("wait", _)) => lost = 0,
+                _ => lost += 1,
+            }
+        }
+        if std::time::Instant::now() >= end || !listening() {
+            break;
+        }
+    }
+    Err(last)
 }
 
 fn ok_str(r: &Value) -> Option<String> {
@@ -450,13 +490,13 @@ pub fn current_car_name() -> String {
 pub fn select_car(model: &str, preset: &str, mech: &str, visual: &str) -> Result<Value, String> {
     let visual = if visual.is_empty() { preset } else { visual };
     let want = json!({"model": model, "preset": preset, "mech": mech, "visual": visual});
-    run(&format!("({})({})", js::SELECT, want), &menu_page(), 30.0, 2, false)
+    ask(&format!("({})({})", js::SELECT, want), 30.0)
 }
 
 /// Make this the selected track on the Single Player page.
 pub fn select_track(name: &str, layout: &str, event_name: &str, track_length: i64) -> Result<Value, String> {
     let want = json!({"name": name, "layout": layout, "event_name": event_name, "track_length": track_length});
-    run(&format!("({})({})", js::SET_TRACK, want), &menu_page(), 30.0, 2, false)
+    ask(&format!("({})({})", js::SET_TRACK, want), 30.0)
 }
 
 fn pint(p: &Value, k: &str, fallback: i64) -> i64 {
@@ -520,35 +560,13 @@ pub fn apply_conditions(pick: &Value, weather: &str, hour: i64, minute: i64) -> 
     } else {
         want["duration_min"] = json!(pint(pick, "duration_min", 90));
     }
-    run(&format!("({})({})", js::CONDITIONS, want), &menu_page(), 25.0, 2, false)
+    ask(&format!("({})({})", js::CONDITIONS, want), 25.0)
 }
 
 /// The opponents car by car: {places: [model, ...], min_strength, ...}. The
 /// answer is JSON as text.
-///
-/// ⚠ Left in the page and asked for: the game's inspector may drop a long
-/// answer it was told to wait for, and an empty one says nothing.
 pub fn set_grid(want: &Value) -> Result<Value, String> {
-    let page = menu_page();
-    let start = format!("(function(){{ window.__acecm_grid = ''; ({})({}).then(function(r){{ window.__acecm_grid = String(r); }}, \
-        function(e){{ window.__acecm_grid = 'failed: ' + String(e && e.message || e); }}); return 'asked'; }})()", js::GRID, want);
-    let r = run(&start, &page, 10.0, 1, false)?;
-    if ok_str(&r).as_deref() != Some("asked") {
-        return Err(format!("the game's page did not run it: {r}"));
-    }
-    let end = std::time::Instant::now() + Duration::from_secs(50);
-    let mut last = String::new();
-    while std::time::Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(250));
-        match run("String(window.__acecm_grid || '')", &page, 5.0, 1, false) {
-            Ok(v) => if !ok_str(&v).unwrap_or_default().is_empty() { return Ok(v) },
-            Err(e) => last = e,
-        }
-        if !listening() {
-            break;
-        }
-    }
-    Err(if last.is_empty() { "no answer".into() } else { last })
+    ask(&format!("({})({})", js::GRID, want), 45.0)
 }
 
 /// "pitlane/main|coui://.../ingame.html" or similar.

@@ -2405,21 +2405,28 @@ fn enter_and_start(pick: &Map<String, Value>) -> Result<Value, Cancelled> {
         set(json!({"phase": "selecting_track", "hint": format!("setting {tname}")}));
         let evn = { let n = s_or(ev.get("name")); if n.is_empty() { s_or(ev.get("event_name")) } else { n } };
         let (name, layout, len) = (s_or(ev.get("track")), s_or(ev.get("layout")), int0(ev.get("length_m")));
-        match when_ready(|| gameui::select_track(&name, &layout, &evn, len))? {
-            Ok(p) => logs::info(format!("drive set track: {}", py_repr(&p))),
-            Err(e) => logs::warn(format!("drive set track failed: {e}")),
+        // (the page may still be opening, and forget it)
+        for turn in 0..4 {
+            match when_ready(|| gameui::select_track(&name, &layout, &evn, len))? {
+                Ok(p) => logs::info(format!("drive set track: {}", py_repr(&p))),
+                Err(e) => logs::warn(format!("drive set track failed: {e}")),
+            }
+            if same_track(&name, &gameui::selected_track(10.0)) {
+                break;
+            }
+            sleep(0.5 + turn as f64 * 0.5)?;
         }
     }
     // ⚠ never press Start with nothing selected: no spawn points, opponents
     // -1, a crash in a render worker
     let track_now = gameui::selected_track(10.0);
     if track_now.is_empty() {
-        return Ok(json!({"ok": false, "error": "Single Player still has no track selected after asking the game to set it, so Start was not pressed (it would crash the game). Pick the track in-game and press Drive again."}));
+        return Ok(json!({"ok": false, "error": "Single Player still has no track selected after asking the game to set it, so Start was not pressed (it would crash the game). Pick the track in-game and press Drive again.", "no_start": true}));
     }
     // (another one than asked for: the game does not know this track)
     if let Some(want) = event(pick).map(|e| s_or(e.get("track"))).filter(|w| !w.is_empty()) {
         if !same_track(&want, &track_now) {
-            return Ok(json!({"ok": false, "error": format!("the game does not have {want} in its list (it chose {track_now} instead), so Start was not pressed. Close the game once, then press Drive again.")}));
+            return Ok(json!({"ok": false, "error": format!("the game does not have {want} in its list (it chose {track_now} instead), so Start was not pressed. Close the game once, then press Drive again."), "no_start": true}));
         }
     }
     logs::info(format!("drive track confirmed: {track_now}"));
@@ -2432,7 +2439,7 @@ fn enter_and_start(pick: &Map<String, Value>) -> Result<Value, Cancelled> {
         }
         let still = gameui::selected_track(10.0);
         if still != track_now {
-            return Ok(json!({"ok": false, "error": format!("the game lost the track ({track_now}, now {still:?}), so Start was not pressed. Press Drive again.")}));
+            return Ok(json!({"ok": false, "error": format!("the game lost the track ({track_now}, now {still:?}), so Start was not pressed. Press Drive again."), "no_start": true}));
         }
     }
     if let Some(want) = grid_wanted(pick) {
@@ -2465,7 +2472,7 @@ fn enter_and_start(pick: &Map<String, Value>) -> Result<Value, Cancelled> {
         wait_page("sp", 20.0)?;
         let still = gameui::selected_track(10.0);
         if still != track_now {
-            return Ok(json!({"ok": false, "error": format!("the game lost the track ({track_now}, now {still:?}), so Start was not pressed. Press Drive again.")}));
+            return Ok(json!({"ok": false, "error": format!("the game lost the track ({track_now}, now {still:?}), so Start was not pressed. Press Drive again."), "no_start": true}));
         }
     };
     boot_took("session started");
