@@ -144,7 +144,7 @@ async function serversPage() {
           esc(t('{n} slots', { n: prof.max_players })),
           prof.driver_password ? esc(t('with password')) : '',
           esc(t('port {port}', { port: prof.tcp_port }))].filter(Boolean).map(x => `<span>${x}</span>`).join('')}</div></div>
-        <span class="pill off" data-st="${prof.id}"><i class="dot"></i>${esc(t('checking'))}</span>
+        <span class="pill off" data-st="${esc(prof.id)}"><i class="dot"></i>${esc(t('checking'))}</span>
       </div>`;
     const row = el('div', 'row wrap');
     row.style.marginTop = '10px';
@@ -518,7 +518,7 @@ function editor(prof, trk, opts, extra) {
     b.value = '';
     s.append(b);
     choices.forEach(([name, folder]) => {
-      const o = el('option', null, `${name}  (${folder})`);
+      const o = el('option', null, esc(`${name}  (${folder})`));
       o.value = name;
       if (name === prof[key]) o.selected = true;
       s.append(o);
@@ -570,7 +570,7 @@ function editor(prof, trk, opts, extra) {
       const og = el('optgroup');
       og.label = t('Deployed tracks');
       mods.forEach(([name, folder]) => {
-        const o = el('option', null, `${name}  (${folder})`);
+        const o = el('option', null, esc(`${name}  (${folder})`));
         o.value = 'custom:' + name;
         if (prof.custom_track === name) o.selected = true;
         og.append(o);

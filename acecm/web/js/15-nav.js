@@ -139,14 +139,18 @@ function captureUi(root) {
     st.details[k] = n.open;
   const scrolled = [...root.querySelectorAll('*')].filter(n => n.scrollTop > 0);
   for (const [k, n] of keyed(scrolled)) st.scroll[k] = n.scrollTop;
+  st.focus = captureFocus(root);
+  return st;
+}
+function captureFocus(root) {
   const a = document.activeElement;
   if (a && root.contains(a) && a.matches('input, textarea, select')) {
     const hit = keyed([...root.querySelectorAll(a.tagName)]).find(([, n]) => n === a);
     let s = null, e = null;
     try { s = a.selectionStart; e = a.selectionEnd; } catch (x) {}
-    if (hit) st.focus = { k: hit[0], tag: a.tagName, s, e };
+    if (hit) return { k: hit[0], tag: a.tagName, s, e };
   }
-  return st;
+  return null;
 }
 function restoreUi(root, st) {
   for (const [k, n] of keyed([...root.querySelectorAll(FILTER_INPUT)])) {
@@ -207,6 +211,8 @@ function bufferEnd(buf, ok) {
   // ⚠ visible FIRST: focus() is refused inside visibility:hidden. All of
   // this runs in one task, so nothing paints between the swap and restore.
   buf.neu.style.cssText = '';
+  // (who was writing has gone on doing it while the page was made)
+  buf.state.focus = captureFocus(buf.old);
   buf.old.remove();
   restoreUi(buf.neu, buf.state);
   // ⚠ Parts of a page land AFTER its function returns (Drive's server list,

@@ -386,7 +386,7 @@ async function convertPage() {
       const c = ((i.kind === 'track') === T && all.find(x => x.folder === i.folder)) || {};
       const note = i.error || (i.warnings || []).join(' · ');
       const row = el('div', '', '<div class="n"><b>' + esc(c.name || i.folder) + '</b><span class="tiny dim">' + esc(note || i.id) + '</span></div>'
-        + '<span class="s ' + i.state + '">' + esc(({ waiting: t('Waiting'), running: t('Converting…'), done: t('Ready') + ' · ' + Math.round(i.secs) + ' s', error: t('Failed'), cancelled: t('Stopped') })[i.state]) + '</span>');
+        + '<span class="s ' + esc(i.state) + '">' + esc(({ waiting: t('Waiting'), running: t('Converting…'), done: t('Ready') + ' · ' + Math.round(i.secs) + ' s', error: t('Failed'), cancelled: t('Stopped') })[i.state]) + '</span>');
       if (i.state === 'error' || i.state === 'cancelled') {
         const b = el('button', 'sm', t('Try again'));
         b.onclick = () => qdo({ op: 'retry', n: i.n });
@@ -485,7 +485,7 @@ async function convertPage() {
     const del = el('button', 'sm');
     const boxes = gs.map(g => {
       const l = el('label', 'tiny', '<input type="checkbox"' + (g.safe ? ' checked' : '') + '> ' + esc(t(g.label)) + ' <b>' + osize(g.bytes) + '</b> ('
-        + g.count + ') <span class="dim">' + esc(t(g.note)) + '</span>');
+        + esc(g.count) + ') <span class="dim">' + esc(t(g.note)) + '</span>');
       l.style.cssText = 'display:block;margin:4px 0';
       obody.append(l);
       const i = l.querySelector('input');
@@ -706,7 +706,7 @@ async function convertPage() {
     const locked = d.protected_files || 0;
     tBlocked = locked > 0;
     if (locked) {
-      left.append(el('div', 'cv-banner', t('<b>Protected by its author.</b> {n} of {total} model files are encrypted (CSP), so this copy cannot be converted. If the author gives you an unencrypted copy, paste its folder under <b>Convert from</b>.', { n: locked, total: d.files.length })));
+      left.append(el('div', 'cv-banner', t('<b>Protected by its author.</b> {n} of {total} model files are encrypted (CSP), so this copy cannot be converted. If the author gives you an unencrypted copy, paste its folder under <b>Convert from</b>.', { n: Number(locked) || 0, total: d.files.length })));
     }
     // the model files, each one click from Explorer
     const fl = el('div', 'cv-files');

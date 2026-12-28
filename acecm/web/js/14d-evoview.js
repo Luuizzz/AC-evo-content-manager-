@@ -527,12 +527,12 @@ async function evoDrivePage() {
   p.append(wrap);
   // the grid fills the window under the header, as Play's does (fitDrive)
   const fit = () => {
-    if (!wrap.isConnected) { removeEventListener('resize', fit); return; }
     const top = wrap.getBoundingClientRect().top;
     const pad = parseFloat(getComputedStyle(wrap.parentNode).paddingBottom) || 0;
     wrap.style.height = Math.max(440, Math.round(innerHeight - top - pad)) + 'px';
   };
   addEventListener('resize', fit);
+  pageOff('evodrive', () => removeEventListener('resize', fit));
   requestAnimationFrame(fit);
 
   // ---- car ----------------------------------------------------------------
@@ -1018,7 +1018,7 @@ async function evoOnlinePage() {
     if (pl.length) {
       const tb = el('table', 'evo-tbl');
       tb.innerHTML = `<thead><tr><th>${esc(t('Driver'))}</th><th>${esc(t('Car'))}</th><th>${esc(t('Laps'))}</th><th>${esc(t('Best'))}</th></tr></thead><tbody>`
-        + pl.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(carName(x.car))}</td><td>${x.laps || 0}</td><td>${evoMs(x.best_ms)}</td></tr>`).join('')
+        + pl.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(carName(x.car))}</td><td>${Number(x.laps) || 0}</td><td>${evoMs(x.best_ms)}</td></tr>`).join('')
         + '</tbody>';
       detail.append(tb);
     } else if (!i.old) {
@@ -1272,7 +1272,7 @@ async function evoOnlinePage() {
         const body = el('tbody');
         pl.forEach(x => {
           const tr = el('tr');
-          tr.innerHTML = `<td>${esc(x.name)}</td><td>${esc(carName(x.car))}</td><td>${x.laps || 0}</td>`
+          tr.innerHTML = `<td>${esc(x.name)}</td><td>${esc(carName(x.car))}</td><td>${Number(x.laps) || 0}</td>`
             + `<td>${evoMs(x.last_ms)}</td><td>${evoMs(x.best_ms)}</td><td>${evoUpFor(x.secs)}</td>`;
           const td = el('td');
           const k = el('button', 'sm', t('Kick'));
@@ -1462,12 +1462,12 @@ async function evoReplaysPage() {
   wrap.append(listCol, goCol);
   p.append(wrap);
   const fit = () => {
-    if (!wrap.isConnected) { removeEventListener('resize', fit); return; }
     const top = wrap.getBoundingClientRect().top;
     const pad = parseFloat(getComputedStyle(wrap.parentNode).paddingBottom) || 0;
     wrap.style.height = Math.max(440, Math.round(innerHeight - top - pad)) + 'px';
   };
   addEventListener('resize', fit);
+  pageOff('evoreplays', () => removeEventListener('resize', fit));
   requestAnimationFrame(fit);
 
   // ---- the list -------------------------------------------------------------
@@ -1823,7 +1823,7 @@ async function evoControlsPage() {
     const g = !b && gameOf(r);
     let what;
     if (b && b.kind === 'axis') {
-      what = `${esc(t('axis {n}', { n: b.axis }))} <span class="tiny dim">(${b.rest} → ${b.full}) · ${esc(b.dev)}</span>`;
+      what = `${esc(t('axis {n}', { n: b.axis }))} <span class="tiny dim">(${esc(b.rest)} → ${esc(b.full)}) · ${esc(b.dev)}</span>`;
     } else if (b) {
       what = `${esc(t('button {n}', { n: b.button }))} <span class="tiny dim">· ${esc(b.dev)}</span>`;
     } else if (g) {
@@ -1958,7 +1958,7 @@ async function evoControlsPage() {
   gdevs.forEach(g => g.commands.forEach(x => {
     const act = esc((x.name || t('action {n}', { n: x.action })).replace(/_/g, ' '))
       + (x.payload ? ' <span class="tiny dim">' + esc(x.payload === 2 ? t('up') : x.payload === 1 ? t('down') : '#' + x.payload) + '</span>' : '');
-    gb.append(el('tr', null, `<td class="tiny">${esc(g.device)}</td><td>${x.button}`
+    gb.append(el('tr', null, `<td class="tiny">${esc(g.device)}</td><td>${esc(x.button)}`
       + `${x.shift ? ' <span class="tiny dim">+ shift</span>' : ''}</td><td>${act}</td>`));
   }));
   gt.append(gb);

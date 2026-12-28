@@ -185,19 +185,14 @@ function combosPanel(dr) {
     i.placeholder = t('Name');
     i.setAttribute('aria-label', t('Name of the combination'));
     let over = false;
-    const end = ok => {
+    nameKeys(i, ok => {
       if (over) return;
       over = true;
       naming = null;
       const name = i.value.trim();
       paint();
       if (ok && name && (fresh || name !== value)) done(name);
-    };
-    i.onkeydown = e => {
-      if (e.key === 'Enter') { e.preventDefault(); end(true); }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); }
-    };
-    i.onblur = () => end(true);
+    });
     return i;
   }
   function saveNew() {
@@ -257,7 +252,7 @@ function combosPanel(dr) {
   function paint() {
     // ⚠ only what is new: leaving a field repaints between the press and the
     // release of the mouse, and a row made anew there loses its click
-    const key = JSON.stringify([dr.sig(dr.pick()), dr.sel.combo, combos.list, combos.ready, launches.seen, naming && naming.id, picV()]);
+    const key = JSON.stringify([dr.sig(dr.pick()), dr.sel.combo, combos.list, combos.ready, launches.seen, dr.launching(), naming && naming.id, picV()]);
     if (key === drawn) return;
     drawn = key;
     const { p: used, changed } = inUse();
@@ -301,12 +296,15 @@ function combosPanel(dr) {
   function paintPast() {
     const seen = new Set();
     past.l.replaceChildren();
+    // the one under way has no end written, like one that was stopped
+    const began = dr.launching(), top = began && launches.items[0];
+    const under = top && top.ok === null && Date.parse(top.at) / 1000 > began - 5 ? top : null;
     for (const h of launches.items) {
       if (!h.pick) continue;
       const at = h.track ? { track: h.track, layout: h.layout } : null, sig = dr.sig(h.pick, at);
       if (seen.has(sig)) continue;
       seen.add(sig);
-      const when = fmtWhen(h.at), bad = h.ok === false ? t('did not start') : h.ok === null ? t('stopped') : '';
+      const when = fmtWhen(h.at), bad = h.ok === false ? t('did not start') : h === under ? t('running') : h.ok === null ? t('stopped') : '';
       past.l.append(row(h.pick, at, { when, sub: w => [bad, w.place].filter(Boolean).join(' · '), tip: [bad, when].filter(Boolean).join(', ') }));
       if (seen.size >= 30) break;
     }

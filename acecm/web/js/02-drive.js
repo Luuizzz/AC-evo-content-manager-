@@ -594,7 +594,7 @@ async function driveScreen(online) {
            && Number(sel.server_tcp_port) === Number(f.tcp) ? ' on' : ''));
       const t = el('div', 'grow');
       t.innerHTML = `<div class="name"><span class="nm">${esc(f.name)}</span></div>`
-        + `<div class="tiny dim">${esc(f.ip)}:${f.tcp}</div>`;
+        + `<div class="tiny dim">${esc(f.ip)}:${esc(f.tcp)}</div>`;
       // ⚠ look it up again rather than trusting what was saved: the player
       // count and even the name will have moved on since it was pinned
       r.title = tt('Double click joins');
@@ -674,14 +674,14 @@ async function driveScreen(online) {
   goCol.append(paneTabs, goBody, goFoot);
   const mode = el('select');
   (d.game_modes || []).forEach(m => {
-    const o = el('option', null, enumLabel(m));
+    const o = el('option', null, esc(enumLabel(m)));
     o.value = m;
     if (m === sel.game_mode) o.selected = true;
     mode.append(o);
   });
   const weather = el('select');
   (d.weather || []).forEach(m => {
-    const o = el('option', null, enumLabel(m));
+    const o = el('option', null, esc(enumLabel(m)));
     o.value = m;
     if (m === sel.weather) o.selected = true;
     weather.append(o);
@@ -1127,7 +1127,7 @@ async function driveScreen(online) {
     asBody.innerHTML = '';
     if (!r || !r.ok) {
       asBadge.textContent = '';
-      asBody.append(el('div', 'tiny dim', (r && r.error) || tt('Not available')));
+      asBody.append(el('div', 'tiny dim', esc((r && r.error) || tt('Not available'))));
       return;
     }
     asBadge.textContent = tt('Applies to the game itself, not to a session - these are the same settings as the in-game Assists page.');
@@ -1163,7 +1163,7 @@ async function driveScreen(online) {
         s.append(o);
       });
       s.onchange = () => { pending[t.name] = s.value; };
-      l.append(el('span', null, tt(t.label)), s);
+      l.append(el('span', null, esc(tt(t.label))), s);
       grid.append(l);
     });
     const save = el('button', 'sm primary', tt('Save assists'));
@@ -1286,7 +1286,7 @@ async function driveScreen(online) {
       );
       const agg = el('select');
       (d.aggressiveness || ['Safe', 'Normal', 'Competitive']).forEach(a => {
-        const o = el('option', null, tt(a));
+        const o = el('option', null, esc(tt(a)));
         o.value = a;
         if (a === sel.aggressiveness) o.selected = true;
         agg.append(o);
@@ -1620,14 +1620,14 @@ async function driveScreen(online) {
         name.append(pill);
       }
       const sub = el('div', 'tiny dim',
-        [esc(s.track || tt('no data')), esc(s.layout || ''), s.ping ? s.ping + ' ms' : ''].filter(Boolean).join(' · '));
+        [esc(s.track || tt('no data')), esc(s.layout || ''), s.ping ? esc(s.ping) + ' ms' : ''].filter(Boolean).join(' · '));
       t.append(name, sub);
       const full = num(s.max_players) > 0 && num(s.players) >= num(s.max_players);
       const pct = num(s.max_players) ? Math.min(100,
         Math.round(100 * num(s.players) / num(s.max_players))) : 0;
       const ply = el('div', 'cell ply' + (num(s.players) ? ' live' : '')
         + (full ? ' full' : ''),
-        `<span><b>${s.players || 0}</b>/${s.max_players || 0}</span>`
+        `<span><b>${esc(s.players || 0)}</b>/${esc(s.max_players || 0)}</span>`
         + `<i><u style="width:${pct}%"></u></i>`);
       const carsC = el('div', 'cell dim', esc(carsShort(s)));
       carsC.title = (s.cars || []).map(carLabel).join(', ');
@@ -1709,7 +1709,7 @@ async function driveScreen(online) {
     trkList.innerHTML = '';
     if (!places.length) {
       trkList.append(el('div', 'empty', own
-        ? (roamInfo.loading ? tt('Reading the map…') : (roamInfo.error || tt('This map has no places to start from')))
+        ? (roamInfo.loading ? tt('Reading the map…') : esc(roamInfo.error || tt('This map has no places to start from')))
         : tt('No start places found. They come with the dedicated server (free, on Steam): install it, or set its folder in Settings.')));
       return;
     }
@@ -1777,8 +1777,8 @@ async function driveScreen(online) {
       if (s.running) name.append(el('span', 'pill on', tt('running')));
       if (s.no_lobby) name.append(el('span', 'pill warn', tt('private')));
       const sub = el('div', 'tiny dim',
-        [esc(s.track || tt('no data')), esc(s.layout || ''), esc(carsLine(s)), `${tt('port')} ${s.tcp_port}`,
-          s.clients != null ? `${s.clients}/${s.max_players || 0}` : ''].filter(Boolean).join(' · '));
+        [esc(s.track || tt('no data')), esc(s.layout || ''), esc(carsLine(s)), esc(`${tt('port')} ${s.tcp_port}`),
+          s.clients != null ? esc(`${s.clients}/${s.max_players || 0}`) : ''].filter(Boolean).join(' · '));
       t.append(name, sub);
       const listB = el('button', 'sm' + (s.listed ? '' : ' primary'),
                        s.listed ? tt('Listed') : tt('List in browser'));
@@ -2015,6 +2015,8 @@ async function driveScreen(online) {
     },
     canStart: () => !driveBtn.disabled && !jobBusy(lastJob),
     luck: drawLots,
+    /* When the launch under way began, or 0. */
+    launching: () => (lastJob && jobBusy(lastJob) && lastJob.kind !== 'capture' ? lastJob.started || 0 : 0),
   };
 
   /* ---- surprise me: from the views chosen, leaving what is locked ------ */
@@ -2109,6 +2111,7 @@ async function driveScreen(online) {
       || (!sel.custom_track && Number(p.track_index) !== Number(sel.track_index));
   }
   function paintGo(r) {
+    if (driveScreen._sending) { driveBtn.disabled = true; driveBtn.textContent = tt('Starting…'); return; }
     const phase = r.phase || 'idle';
     const busy = jobBusy(r);
     const other = busy && elsewhere(r);
@@ -2123,6 +2126,8 @@ async function driveScreen(online) {
     const key = `${r.started || 0}|${jobBusy(r)}`;
     const was = driveScreen._job;
     driveScreen._job = key;
+    // (what is under way in the list, or no longer)
+    if (was !== key) changed();
     if (was !== undefined && was !== key && r.kind !== 'capture') setTimeout(() => launches.load().then(fresh => { if (fresh) changed(); }), jobBusy(r) ? 300 : 700);
   }
   function onDrive(r) {
@@ -2197,7 +2202,19 @@ async function driveScreen(online) {
   }
   evoBtn.onclick = () => joinInEvoview(false);
 
+  /* ⚠ One launch at a time, from the press until the feed knows of it: the
+     feed repaints the button every second and the page may be made again
+     meanwhile, and the answer can take seconds. */
   driveBtn.onclick = async () => {
+    if (driveScreen._sending) return;
+    driveScreen._sending = true;
+    try { await launch(); }
+    finally {
+      driveScreen._sending = false;
+      if (lastJob) paintGo(lastJob); else { driveBtn.disabled = false; driveBtn.textContent = idleLabel(); }
+    }
+  };
+  async function launch() {
     if (!sel.car) { toast(tt('Pick a car first'), true); return; }
     if (sel.via === 'sp' && !pickedTrack()) { toast(tt('Pick a track first'), true); return; }
     if (sel.via === 'server' && !sel.server_ip && !sel.server_id) {
@@ -2216,14 +2233,10 @@ async function driveScreen(online) {
     driveBtn.disabled = true;
     driveBtn.textContent = tt('Starting…');
     const r = await api('drive', body(), { quiet: true });
-    if (!r.ok) {
-      driveBtn.disabled = false;
-      driveBtn.textContent = idleLabel();
-      st.innerHTML = `<b style="color:var(--red)">${esc(r.error || tt('Failed'))}</b>`;
-      return;
-    }
-    liveKick();
-  };
+    if (r.ok) await Promise.race([liveKick(), new Promise(done => setTimeout(done, 3000))]);
+    else if (driveBtn.isConnected) st.innerHTML = `<b style="color:var(--red)">${esc(r.error || tt('Failed'))}</b>`;
+    else toast(r.error || tt('Failed'), true);
+  }
   // a capture that finished BEFORE this page was built must not trigger
   // the rebuild-once below on first paint
   if (live.snap && live.snap.drive && driveScreen._reloadedFor === undefined)

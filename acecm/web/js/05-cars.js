@@ -534,7 +534,7 @@ async function carsPage() {
     if (!here()) return;
     const first = !carsData.viewer;
     carsData.viewer = new Set(((r && r.cars) || []).map(c => c.id || c));
-    if (first) view.drawDetail();
+    if (first) view.freshDetail();
     buildMissingCarThumbs(list);
   });
 }

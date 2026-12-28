@@ -26,37 +26,116 @@ const ICON = {
   car: '<path d="M3 16.5v-3.2l2.4-.9L7.6 8.6A2 2 0 0 1 9.3 7.5h4.9a2 2 0 0 1 1.5.7l3.2 3.8 1.6.6a1.4 1.4 0 0 1 .9 1.3v2.6h-2.2M8.6 16.5h6.8"/><circle cx="6.8" cy="16.7" r="1.8"/><circle cx="17.2" cy="16.7" r="1.8"/>',
 };
 
-/* ---- what the user adds: api/meta ---- */
+/* ---- what the user adds: api/meta ----
+   items is what is shown: what is written (_saved) with the changes that have
+   no answer yet (_wait) on top. */
 const userMeta = {
   items: {}, views: [], ready: false,
+  _saved: {}, _wait: new Map(), _writes: 0, _views: Promise.resolve(),
   async load() {
+    const at = this._writes;
     const r = await api('meta', null, { quiet: true });
-    this.ready = !!(r && r.items);
-    if (this.ready) { this.items = r.items; this.views = r.views || []; }
-    return this.ready;
+    // ⚠ asked for before something was written: it may not have it
+    if (!r || !r.items || (this.ready && at !== this._writes)) return this.ready;
+    this.ready = true;
+    this._saved = r.items;
+    this.items = { ...r.items };
+    for (const key of this._wait.keys()) this._show(key);
+    this.views = r.views || [];
+    return true;
   },
   get(key) { return this.items[key] || {}; },
-  /* Shown at once, put back if it could not be written. */
-  async patch(key, patch) {
-    const was = this.items[key];
-    const mine = this.items[key] = { ...(was || {}), ...patch };
-    const r = await api('meta', { key, patch }, { quiet: true });
-    // (another change may have been made while this one was being written)
-    if (r && r.ok) { if (r.item && this.items[key] === mine) this.items[key] = r.item; return true; }
-    if (was) this.items[key] = was; else delete this.items[key];
-    toast(t('Could not save') + (r && r.error ? ': ' + r.error : ''), true);
-    return false;
+  _show(key) {
+    const wait = this._wait.get(key) || [];
+    if (wait.length || this._saved[key]) this.items[key] = Object.assign({}, this._saved[key], ...wait.map(x => x.patch));
+    else delete this.items[key];
   },
-  async saveViews(views) {
-    const was = this.views;
-    this.views = views;
-    const r = await api('meta/views', { views }, { quiet: true });
-    if (r && r.ok) { this.views = r.views || views; return true; }
-    this.views = was;
-    toast(t('Could not save') + (r && r.error ? ': ' + r.error : ''), true);
-    return false;
+  /* Shown at once, and written in the order it was asked for: one at a time
+     for each object. What could not be written, and only that, is put back. */
+  async patch(key, patch) {
+    if (!this.ready) { toast(t('Could not save'), true); return false; }
+    const wait = this._wait.get(key) || [], last = wait[wait.length - 1];
+    let sent = null;
+    const x = { patch, send: () => sent || (sent = api('meta', { key, patch }, { quiet: true, keepalive: true })) };
+    x.done = last ? last.done.then(x.send) : x.send();
+    this._wait.set(key, [...wait, x]);
+    this._show(key);
+    const r = await x.done;
+    this._writes++;
+    const left = this._wait.get(key).filter(o => o !== x);
+    if (left.length) this._wait.set(key, left); else this._wait.delete(key);
+    const ok = !!(r && r.ok);
+    if (ok) this._saved[key] = r.item || { ...this._saved[key], ...patch };
+    this._show(key);
+    if (!ok) toast(t('Could not save') + (r && r.error ? ': ' + r.error : ''), true);
+    return ok;
+  },
+  /* The window is closing: what waits for its turn goes now. */
+  flush() { for (const wait of this._wait.values()) for (const x of wait) x.send(); },
+  /* One view changed (add, update, delete, restore), the others as they are in
+     the file: another window may have its own. The answer, or null. */
+  editView(body) {
+    if (!this.ready) { toast(t('Could not save'), true); return Promise.resolve(null); }
+    const run = this._views.then(async () => {
+      const r = await api('meta/views', body, { quiet: true, keepalive: true });
+      this._writes++;
+      if (r && r.ok) { this.views = r.views || []; return r; }
+      toast(t('Could not save') + (r && r.error ? ': ' + r.error : ''), true);
+      return null;
+    });
+    this._views = run;
+    return run;
   },
 };
+
+/* Notes being written. ⚠ Here and not in their box: the page is made again
+   under who writes, and what could not be saved must not be lost with it. */
+const noteDrafts = {
+  _text: new Map(), _timer: new Map(), _sent: new Map(),
+  get(key) { return this._text.has(key) ? this._text.get(key) : userMeta.get(key).notes || ''; },
+  put(key, text) {
+    this._text.set(key, text);
+    clearTimeout(this._timer.get(key));
+    this._timer.set(key, setTimeout(() => this.save(key), 700));
+  },
+  /* end: nobody is in the box any more. */
+  async save(key, end) {
+    clearTimeout(this._timer.get(key));
+    this._timer.delete(key);
+    if (!this._text.has(key)) return;
+    const text = this._text.get(key), v = text.trim();
+    if (this._sent.get(key) === v) return;
+    if (v !== (userMeta.get(key).notes || '')) {
+      this._sent.set(key, v);
+      const ok = await userMeta.patch(key, { notes: v });
+      if (this._sent.get(key) === v) this._sent.delete(key);
+      if (!ok) return;
+    }
+    // (a space at the end is not saved, but more is about to follow it)
+    if (this._text.get(key) === text && (end || text === v)) this._text.delete(key);
+  },
+};
+addEventListener('pagehide', () => {
+  for (const key of [...noteDrafts._text.keys()]) noteDrafts.save(key);
+  userMeta.flush();
+});
+
+/* A name being typed in the page. Enter keeps it and Esc does not; a click
+   elsewhere on the page keeps it too. ⚠ Going to another page, another window
+   or a repaint also take the focus away: those say nothing about the name. */
+function nameKeys(i, end) {
+  i.onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); end(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); }
+  };
+  i.onfocus = () => { i.dataset.live = '1'; };
+  i.onblur = e => {
+    const to = e.relatedTarget;
+    if (to && to.closest('.side, #subnav, #subnav2, .pk-veil')) { delete i.dataset.live; return; }
+    if (!document.hasFocus()) return;
+    setTimeout(() => { if (i.isConnected && document.activeElement !== i) end(true); }, 0);
+  };
+}
 
 /* ---- what was launched: api/history ----
    ⚠ Launches, not laps: the game does not say how a session went. */
@@ -467,15 +546,23 @@ function libraryView(host, cfg) {
   }
 
   const current = () => cfg.items().find(x => cfg.key(x) === st.sel) || null;
-  let detailFor = '';
+  let detailFor = '', owed = false;
   function drawDetail() {
     if (cfg.pick) return;
+    owed = false;
     const item = current();
     if (detailFor !== st.sel) right.scrollTop = 0;
     detailFor = st.sel;
     right.innerHTML = '';
     if (item) cfg.detail(item, right, self);
   }
+
+  /* The same when only its data changed. ⚠ Never under someone who is writing
+     in it: then, once they leave. */
+  const writing = () => right.contains(document.activeElement) && document.activeElement.matches('input, textarea');
+  function freshDetail() { if (writing()) owed = true; else drawDetail(); }
+  // (a moment later: what they clicked must still be there for the click)
+  right.addEventListener('focusout', () => setTimeout(() => { if (owed && root.isConnected) freshDetail(); }, 400));
 
   // the filter
   function commit(all) {
@@ -580,7 +667,10 @@ function libraryView(host, cfg) {
   // the views: ready-made filters and the user's own, as tabs of the page
   const tabs = el('nav', 'tabs');
   const mineViews = () => userMeta.views.filter(v => v.scope === cfg.scope);
-  let naming = null;
+  /* st.naming: the name being typed, {id: of the view or '', node}. It goes on
+     if the page is made again; not if one has been elsewhere. */
+  if (st.naming && (cfg.pick || _page !== cfg.id)) st.naming = null;
+  if (st.naming) nameKeys(st.naming.node, endName);
   function paintViews() {
     const q = Query.canon(full(), cfg.schema);
     const same = v => Query.canon(v.q, cfg.schema) === q;
@@ -603,59 +693,61 @@ function libraryView(host, cfg) {
         tabs.append(m);
       }
     }
-    if (naming) { tabs.append(naming); return; }
-    if (q && !hit) {
+    if (st.naming) {
+      const i = st.naming.node;
+      tabs.append(i);
+      if (i.dataset.live && i.isConnected) i.focus({ preventScroll: true });
+      return;
+    }
+    if (q && !hit && userMeta.ready) {
       const s = el('button', 'add', icon(ICON.plus, 13) + `<span>${esc(t('Save view'))}</span>`);
       s.onclick = () => {
-        if (!last) { askName('', name => addView(name)); return; }
+        if (!last) { askName(); return; }
         openMenu(s, [
-          { label: t('Update "{name}"', { name: last.name }), run: () => putViews(userMeta.views.map(v => (v === last ? { ...v, q: full() } : v))) },
-          { label: t('Save as a new view…'), run: () => askName('', name => addView(name)) },
+          { label: t('Update "{name}"', { name: last.name }), run: () => editView({ op: 'update', id: last.id, q: full() }) },
+          { label: t('Save as a new view…'), run: () => askName() },
         ]);
       };
       tabs.append(s);
     }
   }
-  async function putViews(list) { await userMeta.saveViews(list); paintViews(); }
-  function addView(name) {
-    const v = { id: 'v' + Date.now().toString(36), name, scope: cfg.scope, q: full() };
-    st.view = v.id;
-    putViews([...userMeta.views, v]);
+  /* (the page may have been made again since: the one there now is painted) */
+  async function editView(body) {
+    const r = await userMeta.editView(body);
+    if (r && body.op === 'add') st.view = r.id;
+    paintViews();
+    if (_lib && _lib !== self && !cfg.pick) _lib.paintViews();
+    return !!r;
   }
   function viewMenu(anchor, v) {
     openMenu(anchor, [
-      { label: t('Rename…'), run: () => askName(v.name, name => putViews(userMeta.views.map(x => (x.id === v.id ? { ...x, name } : x)))) },
+      { label: t('Rename…'), run: () => askName(v) },
       { label: t('Delete view'), danger: true, run: async () => {
-        const was = userMeta.views;
-        await putViews(was.filter(x => x.id !== v.id));
-        toast(t('View deleted'), false, [t('Undo'), () => putViews(was)]);
+        const index = userMeta.views.findIndex(x => x.id === v.id);
+        if (await editView({ op: 'delete', id: v.id })) toast(t('View deleted'), false, [t('Undo'), () => editView({ op: 'restore', view: v, index })]);
       } },
     ]);
   }
-  function askName(value, done) {
+  /* v: the view to rename; none, a new one. */
+  function askName(v) {
     const i = el('input', 'view-name');
-    i.value = value;
+    i.value = v ? v.name : '';
     i.maxLength = 40;
     i.placeholder = t('View name');
     i.setAttribute('aria-label', t('View name'));
-    let over = false;
-    const end = ok => {
-      if (over) return;
-      over = true;
-      naming = null;
-      const name = i.value.trim();
-      if (ok && name) done(name);
-      paintViews();
-    };
-    i.onkeydown = e => {
-      if (e.key === 'Enter') end(true);
-      else if (e.key === 'Escape') { e.stopPropagation(); end(false); }
-    };
-    i.onblur = () => end(true);
-    naming = i;
+    st.naming = { id: v ? v.id : '', was: i.value, node: i };
+    nameKeys(i, endName);
     paintViews();
     i.focus();
     i.select();
+  }
+  function endName(ok) {
+    if (!st.naming) return;
+    const { id, was, node } = st.naming, name = node.value.trim();
+    st.naming = null;
+    paintViews();
+    if (!ok || !name || name === was) return;
+    editView(id ? { op: 'update', id, name } : { op: 'add', view: { name, scope: cfg.scope, q: full() } });
   }
 
   async function toggleFav(item) {
@@ -666,7 +758,7 @@ function libraryView(host, cfg) {
   }
 
   function onKey(e) {
-    if (!root.isConnected) { removeEventListener('keydown', onKey); return; }
+    if (!root.isConnected) return;
     const veil = topVeil();
     if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || (veil && !veil.contains(root)) || _menuClose) return;
     const a = document.activeElement;
@@ -683,7 +775,6 @@ function libraryView(host, cfg) {
     else if (e.key === 'Enter' && a === lv) { e.preventDefault(); const it = current(); if (it) cfg.open(it); }
     else if ((e.key === 'f' || e.key === 'F') && a === lv) { const it = current(); if (it) toggleFav(it); }
   }
-  addEventListener('keydown', onKey);
 
   let seen = 0;
   const ro = new ResizeObserver(() => {
@@ -693,9 +784,15 @@ function libraryView(host, cfg) {
     paint();
   });
   ro.observe(lv);
+  const off = () => { removeEventListener('keydown', onKey); ro.disconnect(); };
+  // (one that arrives when its page has been left is never heard)
+  if (cfg.pick || _wanted === cfg.id) {
+    addEventListener('keydown', onKey);
+    if (!cfg.pick) pageOff('lib-' + cfg.id, off);
+  }
 
   const self = {
-    root, select, setQuery, addTerm, hasTerm, termOf, toggleFav, current, drawDetail, query: full, visible: () => order, input, picking: !!cfg.pick,
+    root, off, paintViews, select, setQuery, addTerm, hasTerm, termOf, toggleFav, current, drawDetail, freshDetail, query: full, visible: () => order, input, picking: !!cfg.pick,
     /* One object changed: its row, the views' counts and its detail's star. */
     touch(item) {
       refill();
@@ -717,8 +814,7 @@ function libraryView(host, cfg) {
       paint();
       paintViews();
       if (!st.sel || (!byId.has(st.sel) && !current())) { if (order.length) select(cfg.key(order[0]), true); }
-      // ⚠ never under someone who is writing in it
-      else if (detailToo && !(right.contains(document.activeElement) && document.activeElement.matches('input, textarea'))) drawDetail();
+      else if (detailToo) freshDetail();
     },
   };
   host.append(root);
@@ -833,15 +929,16 @@ function openPicker(title, cfg) {
   const st = libState(cfg.id);
   Object.assign(st, { text: '', top: 0, sel: cfg.now || '' });
   const tabs = el('div', 'pk-tabs');
-  const dlg = openDialog(title, { cls: 'pk-list', head: [tabs], pad: false });
+  const dlg = openDialog(title, { cls: 'pk-list', head: [tabs], pad: false, onClose: () => view && view.off() });
   const luck = el('button', null, icon(ICON.dice, 15) + `<span>${esc(t('Random'))}</span>`);
   luck.title = t('Any of the ones in the list');
+  let view = null;
   const choose = item => { dlg.close(); cfg.open(item); };
   luck.onclick = () => {
     const all = view.visible(), rest = all.filter(x => cfg.key(x) !== cfg.now);
     if (all.length) choose(anyOf(rest.length ? rest : all));
   };
-  const view = libraryView(dlg.body, { ...cfg, pick: true, open: choose, tabs: n => tabs.append(n), tools: [luck] });
+  view = libraryView(dlg.body, { ...cfg, pick: true, open: choose, tabs: n => tabs.append(n), tools: [luck] });
   view.input.focus({ preventScroll: true });
   return { view, close: dlg.close };
 }
@@ -935,19 +1032,14 @@ function mineBox(key, view, item) {
   line(t('Tags'), tags);
 
   const notes = el('textarea');
-  notes.value = userMeta.get(key).notes || '';
+  notes.value = noteDrafts.get(key);
   notes.maxLength = 4000;
   notes.rows = 2;
   notes.placeholder = t('Setup hints, what to try next…');
   notes.setAttribute('aria-label', t('Notes'));
-  let wait = 0;
-  const keep = () => {
-    clearTimeout(wait);
-    wait = 0;
-    if (notes.value.trim() !== (userMeta.get(key).notes || '')) userMeta.patch(key, { notes: notes.value.trim() });
-  };
-  notes.oninput = () => { clearTimeout(wait); wait = setTimeout(keep, 700); };
-  notes.onblur = keep;
+  notes.oninput = () => noteDrafts.put(key, notes.value);
+  // (taken out of the page is not leaving it)
+  notes.onblur = () => { if (notes.isConnected) noteDrafts.save(key, true); };
   line(t('Notes'), notes, true);
   return box;
 }

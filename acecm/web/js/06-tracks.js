@@ -217,7 +217,7 @@ function trackTable() {
   const { body } = openDialog(t('The game\'s track table'), { cls: 'pk-wide' });
   const tb = el('table');
   tb.innerHTML = `<thead><tr><th>#</th><th>${esc(t('Track'))}</th><th>${esc(t('Layout'))}</th><th>${esc(t('Length'))}</th><th>${esc(t('Folder'))}</th></tr></thead><tbody>`
-    + tracksData.list.map(x => `<tr><td class="dim">${x.index >= 10000 ? '' : x.index}</td><td>${esc(x.track)}</td><td>${esc(x.raw.layout)}</td><td>${x.length ? trackKm(x.length) : ''}</td>`
+    + tracksData.list.map(x => `<tr><td class="dim">${x.index >= 10000 ? '' : esc(x.index)}</td><td>${esc(x.track)}</td><td>${esc(x.raw.layout)}</td><td>${x.length ? trackKm(x.length) : ''}</td>`
       + `<td class="dim">${esc(x.raw.folder || (tracksData.folders || {})[x.track] || '')}</td></tr>`).join('') + '</tbody>';
   body.append(tb);
 }

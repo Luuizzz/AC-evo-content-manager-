@@ -56,9 +56,11 @@ function askForToken() {
   try { localStorage.setItem(TOKEN_KEY, tok.trim()); } catch (e) {}
   return true;
 }
-/* quiet: an error is the caller's to show (or to live without). */
+/* quiet: an error is the caller's to show (or to live without).
+   keepalive: it gets there even if the window is closing. */
 async function api(path, body, how) {
   const opt = body ? { method: 'POST', body: JSON.stringify(body) } : {};
+  if (how && how.keepalive) opt.keepalive = true;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 12000);
   const tok = adminToken();
@@ -130,11 +132,18 @@ function liveOn(fn) {
   return () => live.subs.delete(fn);
 }
 function livePage(key, fn) {
-  const old = _pageSubs.get(key);
-  if (old) old();
+  pageOff(key, null);
   const off = liveOn(fn);
-  _pageSubs.set(key, off);
+  pageOff(key, off);
   return off;
+}
+/* What a page leaves outside itself (a listener on the window): off() takes it
+   away when the page is left, or when the page is made again. */
+function pageOff(key, off) {
+  const old = _pageSubs.get(key);
+  _pageSubs.delete(key);
+  if (old) old();
+  if (off) _pageSubs.set(key, off);
 }
 function livePageClear() {
   for (const off of _pageSubs.values()) { try { off(); } catch (e) {} }

@@ -209,7 +209,7 @@ function ask(msg, okLabel) {
     body.textContent = String(msg == null ? '' : msg);
     const row = el('div', 'row ask-row');
     const no = el('button', 'sm', t('Cancel'));
-    const yes = el('button', 'sm primary', okLabel || t('OK'));
+    const yes = el('button', 'sm primary', esc(okLabel || t('OK')));
     let done = false;
     const close = (val) => {
       if (done) return;
@@ -219,8 +219,14 @@ function ask(msg, okLabel) {
       resolve(val);
     };
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); close(false); }
-      else if (e.key === 'Enter') { e.preventDefault(); close(true); }
+      if (topVeil() !== veil || !['Escape', 'Enter', 'Tab'].includes(e.key)) return;
+      // ⚠ this dialog's alone: once it is closed the key would mean something else below
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') close(false);
+      else if (e.key === 'Tab') (document.activeElement === yes ? no : yes).focus();
+      // held down it was pressed for something else, and Ctrl+Enter is not a yes
+      else if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) close(document.activeElement !== no);
     };
     no.onclick = () => close(false);
     yes.onclick = () => close(true);
@@ -741,7 +747,7 @@ async function libraryCard(p, au) {
   const tracks = lib.tracks || [];
   const all = cars.concat(tracks);
   const bad = all.filter(x => libIssue(x, audit));
-  c.innerHTML = `<h2>${esc(t('Installed mods'))} · ${lib.total ?? all.length}</h2>`
+  c.innerHTML = `<h2>${esc(t('Installed mods'))} · ${esc(lib.total ?? all.length)}</h2>`
     + '<div class="tiny dim" style="margin-bottom:10px">'
     + t('Drag a car or track file onto the window to install it. <b>Export</b> saves a small <code>.acemod</code> to Downloads; the menu also saves the plain files for people without ACECM.')
     + '</div>';
@@ -958,7 +964,7 @@ async function contentPage() {
   (au.mods || []).forEach(m => {
     const row = el('div', 'chk');
     row.innerHTML = `<span class="name"><b>${esc(m.name)}</b>`
-      + `<div class="tiny dim">${m.size_mb} MB`
+      + `<div class="tiny dim">${esc(m.size_mb)} MB`
       + (m.issues || []).map(i => `<br><span style="color:var(--gold)">${esc(issueText(i))}</span>`).join('')
       + `</div></span>`
       + `<span class="pill ${m.server_ok ? 'on' : 'off'}"><i class="dot"></i>${esc(t('server'))}</span>`
@@ -1010,7 +1016,7 @@ async function contentPage() {
     + `<span class="pill ${sp.missing ? 'warn' : 'on'}"><i class="dot"></i>`
     + `${esc(t('{n} not copied yet', { n: sp.missing || 0 }))}</span></div>`;
   const shipAll = el('button', 'sm',
-    sp.missing ? t('Copy {n} missing line(s) to the server', { n: sp.missing }) : t('Copy AI lines again'));
+    esc(sp.missing ? t('Copy {n} missing line(s) to the server', { n: sp.missing }) : t('Copy AI lines again')));
   shipAll.onclick = async () => {
     toast(t('Copying AI lines: the first time reads the game files…'));
     const r = await apiLong('splines/ship', { all: 1 });

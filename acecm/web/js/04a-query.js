@@ -31,7 +31,16 @@ const Query = (() => {
     }
     return out;
   }
-  const unquote = s => s.replace(/"/g, '');
+  /* Out of its quotes; "" inside them is a quote. */
+  function unquote(s) {
+    let out = '', q = false;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] !== '"') out += s[i];
+      else if (q && s[i + 1] === '"') { out += '"'; i++; }
+      else q = !q;
+    }
+    return out;
+  }
 
   function number(s) {
     const v = String(s).trim().replace(',', '.');
@@ -133,7 +142,7 @@ const Query = (() => {
     });
   }
 
-  const quote = v => (/[\s,"]/.test(v) ? '"' + String(v).replace(/"/g, '') + '"' : String(v));
+  const quote = v => (/[\s,"]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v));
   /* The same filter written the same way, to compare a filter with a saved view. */
   const canon = (text, schema) => parse(text, schema)
     .map(x => (x.text !== undefined ? x.text : norm(x.raw))).filter(Boolean).sort().join(' ');
