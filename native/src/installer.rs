@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use crate::updater::{self, VERSION};
 
 const APP: &str = crate::edition::APP;
+const TITLE: &str = crate::edition::TITLE;
 
 pub fn install_dir() -> PathBuf {
     // dev override: test installs never touch the real one
@@ -180,7 +181,7 @@ pub fn install(desktop: bool, force: bool) -> Value {
     let there = installed_version();
     if !there.is_empty() && !force && older(VERSION, &there) {
         return json!({"ok": false, "downgrade": true,
-            "error": format!("the installed copy is newer (v{there}) than this one (v{VERSION}) - this exe is an old download. Launch ACECM from the Start Menu, or install again with force to go back to v{VERSION}.")});
+            "error": format!("the installed copy is newer (v{there}) than this one (v{VERSION}) - this exe is an old download. Launch {TITLE} from the Start Menu, or install again with force to go back to v{VERSION}.")});
     }
     if same(&src, &dst) {
         let made = shortcuts(&dst, desktop);
@@ -372,7 +373,7 @@ pub fn apply_update(relaunch: bool) -> Value {
                 format!(" (process {})", pids.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", "))
             };
             return json!({"ok": false, "running": true, "pids": pids,
-                "error": format!("the installed ACECM is still running{who} - close that window, then run this update again")});
+                "error": format!("the installed {TITLE} is still running{who} - close that window, then run this update again")});
         }
     }
     let r = install(st["desktop"].as_bool().unwrap_or(true), true);
@@ -411,13 +412,13 @@ pub fn messagebox(text: &str, title: &str, yesno: bool) -> bool {
 }
 
 pub fn prompt_update(pu: &Value) -> bool {
-    messagebox(&format!("A newer ACECM is ready to install.\n\nInstalled:  v{}\nThis file:   v{}\n\nReplace the installed copy and restart it now?",
-        pu["installed_version"].as_str().unwrap_or(""), pu["this_version"].as_str().unwrap_or("")), "ACECM update", true)
+    messagebox(&format!("A newer {TITLE} is ready to install.\n\nInstalled:  v{}\nThis file:   v{}\n\nReplace the installed copy and restart it now?",
+        pu["installed_version"].as_str().unwrap_or(""), pu["this_version"].as_str().unwrap_or("")), &format!("{TITLE} update"), true)
 }
 
 pub fn prompt_install(pu: &Value) -> bool {
-    messagebox(&format!("ACECM v{} is not installed yet.\n\nInstall it to\n{}\nand add Start Menu / Desktop shortcuts?",
-        pu["this_version"].as_str().unwrap_or(""), pu["install_dir"].as_str().unwrap_or("")), "Install ACECM", true)
+    messagebox(&format!("{TITLE} v{} is not installed yet.\n\nInstall it to\n{}\nand add Start Menu / Desktop shortcuts?",
+        pu["this_version"].as_str().unwrap_or(""), pu["install_dir"].as_str().unwrap_or("")), &format!("Install {TITLE}"), true)
 }
 
 // ------------------------------------------------------ temp housekeeping --

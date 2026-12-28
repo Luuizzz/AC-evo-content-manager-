@@ -290,6 +290,9 @@ pub fn set_views(body: &Value) -> Value {
 }
 
 fn set_views_at(dir: &Path, body: &Value) -> Res<Value> {
+    if let Some(op) = body.get("op") {
+        return edit_views_at(dir, op.as_str().unwrap_or(""), body);
+    }
     let list = body.get("views").and_then(|v| v.as_array()).ok_or("views must be a list")?;
     if list.len() > MAX_VIEWS {
         return Err(format!("{MAX_VIEWS} views at most"));
@@ -302,6 +305,53 @@ fn set_views_at(dir: &Path, body: &Value) -> Res<Value> {
     edit(dir, |m: &mut Meta| {
         m.views = views.clone();
         Ok(json!({"ok": true, "views": views}))
+    })
+}
+
+/// One view changed, the others as they are: two pages open at once do not
+/// undo each other's.
+fn edit_views_at(dir: &Path, op: &str, body: &Value) -> Res<Value> {
+    let given = |id: Option<&Value>| -> Res<Value> {
+        let mut v = body.get("view").filter(|v| v.is_object()).cloned().ok_or("the view is missing")?;
+        v["id"] = id.cloned().unwrap_or(Value::Null);
+        a_view(&v)
+    };
+    edit(dir, |Meta { views, .. }: &mut Meta| {
+        let find = |views: &[Value], id: &str| views.iter().position(|v| v["id"] == id);
+        let known = |views: &[Value]| -> Res<usize> { find(views, &an_id(body.get("id"))?).ok_or_else(|| "no such view".into()) };
+        let id = match op {
+            "add" => {
+                let v = given(None)?;
+                views.push(v.clone());
+                v["id"].clone()
+            }
+            "update" => {
+                let i = known(views)?;
+                let mut v = views[i].clone();
+                for k in ["name", "q"] {
+                    if let Some(x) = body.get(k) {
+                        v[k] = x.clone();
+                    }
+                }
+                views[i] = a_view(&v)?;
+                views[i]["id"].clone()
+            }
+            "delete" => views.remove(known(views)?)["id"].take(),
+            "restore" => {
+                let id = json!(an_id(body.get("view").and_then(|v| v.get("id")))?);
+                let v = given(Some(&id))?;
+                if find(views, id.as_str().unwrap_or("")).is_none() {
+                    let at = body.get("index").and_then(|i| i.as_u64()).map_or(views.len(), |i| views.len().min(i.min(MAX_VIEWS as u64) as usize));
+                    views.insert(at, v);
+                }
+                id
+            }
+            _ => return Err("unknown operation".into()),
+        };
+        if views.len() > MAX_VIEWS {
+            return Err(format!("{MAX_VIEWS} views at most"));
+        }
+        Ok(json!({"ok": true, "id": id, "views": views}))
     })
 }
 
@@ -532,6 +582,69 @@ mod tests {
         let r = set_meta_at(&t.0, &json!({"key": "track:Imola/GP", "patch": {"rating": 0}})).unwrap();
         assert_eq!(r["item"], no_marks());
         assert!(meta_at(&t.0).unwrap()["items"].get("track:Imola/GP").is_none());
+    }
+
+    #[test]
+    fn views_one_at_a_time() {
+        let t = Tmp::new("views");
+        let op = |b: Value| set_views_at(&t.0, &b);
+        let names = |r: &Value| r["views"].as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        set_meta_at(&t.0, &json!({"key": "car:a", "patch": {"fav": true}})).unwrap();
+        let add = |n: &str| op(json!({"op": "add", "view": {"id": "mine", "name": n, "scope": "cars", "q": "pi>5"}})).unwrap();
+        let (a, b, c) = (add("a"), add("b"), add("c"));
+        assert_eq!(names(&c), ["a", "b", "c"]);
+        assert!(a["id"].as_str().unwrap().len() == 16 && a["id"] != b["id"]);
+        assert_eq!(a["views"][0]["id"], a["id"]);
+        let r = op(json!({"op": "update", "id": b["id"], "name": " B2 "})).unwrap();
+        assert_eq!(r["views"][1], json!({"id": b["id"], "name": "B2", "scope": "cars", "q": "pi>5"}));
+        let r = op(json!({"op": "update", "id": b["id"], "q": ""})).unwrap();
+        assert_eq!((r["views"][1]["name"].as_str(), r["views"][1]["q"].as_str()), (Some("B2"), Some("")));
+        let gone = r["views"][1].clone();
+        let r = op(json!({"op": "delete", "id": b["id"]})).unwrap();
+        assert_eq!((names(&r), &r["id"]), (vec!["a".to_string(), "c".into()], &b["id"]));
+        for _ in 0..2 {
+            let r = op(json!({"op": "restore", "view": gone, "index": 1})).unwrap();
+            assert_eq!((names(&r), &r["views"][1]), (vec!["a".to_string(), "B2".into(), "c".into()], &gone));
+        }
+        // the list may have got shorter since
+        op(json!({"op": "delete", "id": b["id"]})).unwrap();
+        assert_eq!(names(&op(json!({"op": "restore", "view": gone, "index": 99})).unwrap()), ["a", "c", "B2"]);
+        let before = t.text("library_meta.json");
+        for b in [json!({"op": "nope"}), json!({"op": 3}), json!({"op": "add"}), json!({"op": "add", "view": {"name": " ", "scope": "cars", "q": ""}}),
+            json!({"op": "add", "view": {"name": "a", "scope": "boats", "q": ""}}), json!({"op": "update", "id": "none", "name": "a"}),
+            json!({"op": "update", "id": c["id"], "name": ""}), json!({"op": "update", "id": c["id"], "q": 3}), json!({"op": "delete"}),
+            json!({"op": "delete", "id": "none"}), json!({"op": "restore", "view": {"name": "a", "scope": "cars", "q": ""}})] {
+            assert!(op(b.clone()).is_err(), "{b}");
+        }
+        assert_eq!(t.text("library_meta.json"), before);
+        assert_eq!(meta_at(&t.0).unwrap()["items"]["car:a"]["fav"], true);
+        for i in 3..MAX_VIEWS {
+            add(&i.to_string());
+        }
+        assert!(op(json!({"op": "add", "view": {"name": "more", "scope": "cars", "q": ""}})).is_err());
+        assert_eq!(meta_at(&t.0).unwrap()["views"].as_array().unwrap().len(), MAX_VIEWS);
+    }
+
+    #[test]
+    fn views_changed_at_the_same_time() {
+        let t = Tmp::new("views_threads");
+        let op = |b: Value| set_views_at(&t.0, &b).unwrap();
+        let old: Vec<Value> = (0..8).map(|i| op(json!({"op": "add", "view": {"name": format!("old{i}"), "scope": "cars", "q": ""}}))["id"].clone()).collect();
+        std::thread::scope(|s| for (i, id) in old.iter().enumerate() {
+            let op = &op;
+            s.spawn(move || {
+                for n in 0..4 {
+                    op(json!({"op": "add", "view": {"name": format!("new{i}_{n}"), "scope": "tracks", "q": ""}}));
+                }
+                op(if i % 2 == 0 { json!({"op": "delete", "id": id}) } else { json!({"op": "update", "id": id, "name": format!("kept{i}")}) });
+            });
+        });
+        let m = meta_at(&t.0).unwrap();
+        let mut names: Vec<&str> = m["views"].as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect();
+        names.sort();
+        let mut want: Vec<String> = (0..8).flat_map(|i| (0..4).map(move |n| format!("new{i}_{n}"))).chain([1, 3, 5, 7].map(|i| format!("kept{i}"))).collect();
+        want.sort();
+        assert_eq!(names, want);
     }
 
     #[test]

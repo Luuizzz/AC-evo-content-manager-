@@ -979,7 +979,7 @@ pub async fn handle(peer: IpAddr, req: Request) -> Response {
         }
         (false, "/api/browser/plan") => {
             let (base, id) = (q_get(&query, "base").unwrap_or_default(), q_get(&query, "id").unwrap_or_default());
-            json_resp(200, &blocking(move || crate::contentsync::plan(&base, &id)).await)
+            json_resp(200, &blocking(move || crate::contentsync::shown_plan(&base, &id)).await)
         }
         (false, "/api/share") => json_resp(200, &blocking(crate::contentsync::share_info).await),
         (false, "/api/mods/scan") => {

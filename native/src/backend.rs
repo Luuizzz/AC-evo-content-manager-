@@ -513,13 +513,45 @@ fn orphan_on_port() -> Option<u32> {
     ours_on_port(backend_port()).into_iter().next()
 }
 
-pub fn stop() -> Value {
+fn stop_children() {
     if let Some(m) = PROCS.lock().unwrap().as_mut() {
         for (_, mut c) in m.drain() {
             let _ = procs::kill(c.child.id());
             let _ = c.child.wait();
         }
     }
+}
+
+/// Is a proxy run from `exe` for us to stop when we close? The one of our own
+/// folder, unless the copy that started it (`parent`, when it still runs and
+/// is not us) is open: ACECM and ACECM Dev share the port, not the proxy.
+fn goes_with_us(exe: &str, us: &str, parent: Option<&str>) -> bool {
+    let clean = |p: &str| p.replace('/', "\\").to_lowercase();
+    let (exe, us) = (clean(exe), clean(us));
+    let dir = |p: &str| p.rsplit_once('\\').map(|(d, _)| d.to_string());
+    dir(&exe).is_some() && dir(&exe) == dir(&us) && parent.map(clean) != Some(exe)
+}
+
+/// This copy is closing: the proxy it started, and one left over from its own
+/// folder. Another ACECM's goes on.
+pub fn stop_own() {
+    stop_children();
+    let me = std::process::id();
+    let us = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    for pid in ours_on_port(backend_port()) {
+        let parent = Some(procs::ppid(pid)).filter(|p| *p != 0 && *p != me && procs::alive(*p)).map(procs::exe_path);
+        if goes_with_us(&procs::exe_path(pid), &us, parent.as_deref()) {
+            procs::kill(pid);
+        } else {
+            crate::logs::info(format!("the proxy on the port (pid {pid}) is another ACECM's: left running"));
+        }
+    }
+}
+
+/// Free the port, whichever ACECM's proxy holds it: before starting ours, and
+/// for the Stop button. There is one port the game connects to.
+pub fn stop() -> Value {
+    stop_children();
     if let Some(pid) = orphan_on_port() {
         procs::kill(pid);
     }
@@ -881,6 +913,19 @@ pub fn server_list() -> Value {
 #[cfg(test)]
 mod fix_tests {
     use super::*;
+
+    #[test]
+    fn closing_leaves_the_other_editions_proxy() {
+        let (main, dev) = (r"C:\Users\J\AppData\Local\Programs\ACECM\ACECM.exe", r"C:\Users\J\AppData\Local\Programs\ACECM-Dev\ACECM-Dev.exe");
+        assert!(goes_with_us(main, main, None));
+        assert!(goes_with_us(&main.to_uppercase().replace('\\', "/"), main, None));
+        assert!(!goes_with_us(main, dev, None) && !goes_with_us(dev, main, None));
+        // side by side in one folder: who started it, when that one is open
+        let (a, b) = (r"D:\dl\ACECM.exe", r"D:\dl\ACECM-Dev.exe");
+        assert!(!goes_with_us(a, b, Some(a)) && !goes_with_us(a, a, Some(a)));
+        assert!(goes_with_us(a, b, None) && goes_with_us(a, a, Some(r"C:\Windows\explorer.exe")));
+        assert!(!goes_with_us("", "", None) && !goes_with_us("", main, None));
+    }
 
     #[test]
     fn finds_a_local_url_on_any_port() {

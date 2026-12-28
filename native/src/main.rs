@@ -187,8 +187,8 @@ fn main() {
         Ok(l) => l,
         Err(e) => {
             if !acecm_answering(listen.port) {
-                fail(&format!("Port {0} is in use by something that is not ACECM, so the app cannot start.\n\n{e}\n\nClose whatever is using port {0}, or change ui_port in ACECM's settings file:\n{1}",
-                    listen.port, paths::data().join("config.json").display()));
+                fail(&format!("Port {0} is in use by something that is not {2}, so the app cannot start.\n\n{e}\n\nClose whatever is using port {0}, or change ui_port in {2}'s settings file:\n{1}",
+                    listen.port, paths::data().join("config.json").display(), acecm::edition::TITLE));
             }
             // ⚠ a second launch: confirm the update anyway (this binary is
             // fine, another instance owns the port - not confirming made
@@ -207,8 +207,8 @@ fn main() {
             // the occupant has no window (headless, a leftover): take over
             acecm::logs::info("ACECM already running without a window; taking over");
             installer::ask_installed_to_quit(true);
-            bind(&listen.host, listen.port, true).unwrap_or_else(|_| fail(
-                "ACECM is already running without a window and did not exit when asked.\n\nClose the leftover process, then start ACECM again."))
+            bind(&listen.host, listen.port, true).unwrap_or_else(|_| fail(&format!(
+                "{0} is already running without a window and did not exit when asked.\n\nClose the leftover process, then start {0} again.", acecm::edition::TITLE)))
         }
     };
     std_listener.set_nonblocking(true).ok();
@@ -274,7 +274,7 @@ fn main() {
         // no window: serve until asked to quit
         let rt = runtime();
         acecm::api::set_quit(move || {
-            let _ = acecm::backend::stop();
+            acecm::backend::stop_own();
             // our evoview server, its share entry and router ports go with us
             let _ = acecm::evonethost::stop();
             std::process::exit(0);
@@ -336,7 +336,7 @@ fn main() {
     app.run(move |handle, ev| {
         if let RunEvent::Exit = ev {
             // the shell owns the lobby proxy: it goes with us
-            let _ = acecm::backend::stop();
+            acecm::backend::stop_own();
             // our evoview server, its share entry and router ports go with us
             let _ = acecm::evonethost::stop();
             let _ = handle.get_webview_window("main");

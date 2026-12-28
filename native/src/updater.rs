@@ -264,7 +264,7 @@ fn check_now() -> Value {
             let rel = get_json(&format!("https://api.github.com/repos/{repo}/releases/latest"))?;
             let tag = rel.get("tag_name").and_then(|v| v.as_str()).filter(|s| !s.is_empty())
                 .or_else(|| rel.get("name").and_then(|v| v.as_str())).unwrap_or("");
-            let latest = tag.trim_start_matches(['v', 'V']).to_string();
+            let latest = crate::remote::clip(tag.trim_start_matches(['v', 'V']), 60);
             let assets = rel.get("assets").and_then(|v| v.as_array()).cloned().unwrap_or_default();
             // ⚠ per-platform asset: a Linux build matching acecm.exe would
             // replace itself with something it cannot execute
@@ -304,7 +304,7 @@ fn check_now() -> Value {
                 "source": format!("github:{repo}"),
                 "latest": latest, "available": newer(&latest, VERSION),
                 "notes": notes,
-                "published": rel.get("published_at").cloned().unwrap_or(Value::Null),
+                "published": rel.get("published_at").and_then(|v| v.as_str()).map(|s| crate::remote::clip(s, 40)),
                 "url": if api_url.is_empty() { cdn_url.clone() } else { api_url },
                 "browser_url": cdn_url,
                 "sha256": sha,
@@ -313,7 +313,7 @@ fn check_now() -> Value {
         }
         let man = get_json(&url)?;
         let s = |k: &str| man.get(k).map(|v| match v { Value::String(s) => s.clone(), Value::Null => String::new(), o => o.to_string() }).unwrap_or_default();
-        let latest = s("version");
+        let latest = crate::remote::clip(&s("version"), 60);
         Ok(json!({"ok": true, "current": VERSION, "checked": true, "source": url,
                   "latest": latest, "available": newer(&latest, VERSION),
                   "notes": man.get("notes").cloned().unwrap_or(json!("")), "url": man.get("url").cloned().unwrap_or(json!("")),

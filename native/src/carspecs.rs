@@ -162,7 +162,7 @@ fn spec_sheet(cs: &DynamicMessage) -> Map<String, Value> {
 
 /// An entry that does not lie inside the archive's data is not read: its
 /// size would be allocated as it stands.
-fn inside(e: &Entry, len: u64) -> bool {
+pub(crate) fn inside(e: &Entry, len: u64) -> bool {
     e.size <= MAX_ENTRY && e.offset.checked_add(e.size as u64).is_some_and(|end| end <= len.saturating_sub(kspkg::TABLE))
 }
 

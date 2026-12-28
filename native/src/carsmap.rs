@@ -134,6 +134,7 @@ fn scan(path: &str) -> std::io::Result<Map<String, Value>> {
     let p = Path::new(path);
     let entries = kspkg::entries_under(p, "content\\cars\\")?;
     let mut fh = File::open(p)?;
+    let len = fh.metadata()?.len();
     let mut presets = Map::new();
     let mut variants = Map::new();
     let mut models = std::collections::BTreeMap::new();
@@ -147,7 +148,7 @@ fn scan(path: &str) -> std::io::Result<Map<String, Value>> {
         let is_mech = low.ends_with(".mechanicalcarpreset");
         if is_mech || low.ends_with(".carfinalstate") {
             let base = kspkg::entry_name(&low);
-            if is_mech {
+            if is_mech && crate::carspecs::inside(e, len) {
                 if let Ok(blob) = kspkg::read_entry(&mut fh, e) {
                     let head = preset_head(&blob);
                     if head["name"] != "" || head["variant"] != "" {
@@ -224,6 +225,32 @@ pub fn table(refresh: bool) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_archive_is_not_believed() {
+        let p = crate::safefs::test_dir().join(format!("carsmap_{}.kspkg", std::process::id()));
+        // name, size, offset: too big, past the end, and a good one
+        let preset = b"\x0a\x03BMW\x12\x02M4\x1a\x02GT";
+        let mut data = preset.to_vec();
+        kspkg::decrypt(&mut data, 0);
+        let mut table = Vec::new();
+        for (name, size, offset) in [("x_mech_1", u32::MAX, 0u64), ("x_mech_2", 8, u64::MAX - 2), ("x_mech_3", 1 << 30, 0), ("x_mech_4", preset.len() as u32, 0)] {
+            let path = format!("content\\cars\\ks_x\\{name}.mechanicalcarpreset");
+            let mut b = [0u8; kspkg::BUCKET];
+            b[..path.len()].copy_from_slice(path.as_bytes());
+            b[240..244].copy_from_slice(&size.to_le_bytes());
+            b[248..256].copy_from_slice(&offset.to_le_bytes());
+            kspkg::decrypt(&mut b, 0);
+            table.extend_from_slice(&b);
+        }
+        std::fs::write(&p, [&data[..], &table[..]].concat()).unwrap();
+        std::fs::OpenOptions::new().write(true).open(&p).unwrap().set_len(data.len() as u64 + kspkg::TABLE).unwrap();
+        let r = scan(&p.to_string_lossy());
+        let _ = std::fs::remove_file(&p);
+        let r = r.unwrap();
+        assert_eq!(r["presets"].as_object().unwrap().len(), 4);
+        assert_eq!(r["variants"], json!({"x_mech_4": {"brand": "BMW", "name": "M4", "variant": "GT", "visual": ""}}));
+    }
 
     #[test]
     fn ids_from_names() {

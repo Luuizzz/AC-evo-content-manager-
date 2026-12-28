@@ -145,7 +145,7 @@ pub fn get_json(url: &str, timeout: f64) -> Result<Value, String> {
             Err(_) => body.trim().chars().take(300).collect(),
         };
         if !detail.is_empty() {
-            return Err(format!("the host answered {code}: {detail}"));
+            return Err(format!("the host answered {code}: {}", crate::remote::clip(&detail, 300)));
         }
         return Err(format!("HTTP Error {code}"));
     }
@@ -188,10 +188,28 @@ pub fn parse_target(raw: &str) -> (String, Option<u16>, String) {
 
 fn servers_of(got: &Value) -> Option<Vec<Value>> {
     match got {
-        Value::Object(_) => got.get("servers").and_then(|s| s.as_array()).cloned(),
-        Value::Array(a) => Some(a.clone()),
+        Value::Object(_) => got.get("servers").and_then(|s| s.as_array()),
+        Value::Array(a) => Some(a),
         _ => None,
+    }.map(|a| a.iter().filter(|e| e.is_object()).take(500).map(clean_entry).collect())
+}
+
+/// One published entry (registry::public_list, at the host).
+fn clean_entry(e: &Value) -> Value {
+    use crate::remote::{count, names, text};
+    let mut out = clean_server(e);
+    for k in ["required_mods", "required_tracks", "required_ac1_cars", "required_ac1_tracks"] {
+        out[k] = json!(names(e.get(k), 2000, 200));
     }
+    out["join"] = json!(text(e.get("join"), 300));
+    out["content_bytes"] = json!(count(e.get("content_bytes")));
+    out
+}
+
+fn clean_server(e: &Value) -> Value {
+    use crate::remote::{count, text};
+    json!({"id": text(e.get("id"), 200), "name": text(e.get("name"), 200), "description": text(e.get("description"), 2000),
+           "ip": text(e.get("ip"), 255), "port": count(e.get("port")).min(65535), "kind": text(e.get("kind"), 20)})
 }
 
 /// Find the ACECM sharing content beside a game server. A host that is not
@@ -311,7 +329,7 @@ pub fn share_info() -> Value {
             "mods": e.get("required_mods").filter(|v| !v.is_null()).cloned().unwrap_or(json!([]))}));
     }
     let wan = crate::misc::public_ipv4();
-    let listen = { let l = sv(&Value::Object(cfg.clone()), "listen"); if l.is_empty() { "0.0.0.0".to_string() } else { l } };
+    let listen = { let l = sv(&Value::Object(cfg.clone()), "listen"); if l.is_empty() { crate::edition::LISTEN.to_string() } else { l } };
     json!({
         "ok": true, "port": port, "listen": listen, "lan_ip": lan,
         "lan_url": if lan.is_empty() { String::new() } else { format!("http://{lan}:{port}") },
@@ -530,6 +548,28 @@ fn quote(s: &str) -> String {
     out
 }
 
+/// plan() for the page: what the host said of itself and of each file, made
+/// safe to show. (The install makes its own plan and checks every entry.)
+/// ⚠ The lists of files here come back as the user's yes: never cut.
+pub fn shown_plan(base: &str, server_id: &str) -> Value {
+    for_page(plan(base, server_id))
+}
+
+fn for_page(mut p: Value) -> Value {
+    use crate::remote::{count, text};
+    if p["ok"] != true {
+        return p;
+    }
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    p["server"] = clean_server(&p["server"]);
+    p["need"] = list(&p["need"]).iter().map(|f| json!({"path": text(f.get("path"), 1000), "size": count(f.get("size")), "sha256": text(f.get("sha256"), 64),
+        "kind": text(f.get("kind"), 20), "dest": f["dest"], "url": f["url"]})).collect();
+    p["acemods"] = list(&p["acemods"]).iter().map(|a| json!({"kind": text(a.get("kind"), 20), "name": text(a.get("name"), 200),
+        "size": count(a.get("size")), "raw_bytes": count(a.get("raw_bytes"))})).collect();
+    p["missing_on_host"] = list(&p["missing_on_host"]).iter().take(1000).map(|x| json!(text(Some(x), 300))).collect();
+    p
+}
+
 /// What joining that server would cost THIS machine - compared by SHA-256,
 /// so content you already have is never downloaded again.
 pub fn plan(base: &str, server_id: &str) -> Value {
@@ -540,7 +580,7 @@ pub fn plan(base: &str, server_id: &str) -> Value {
     };
     if man.get("ok") != Some(&json!(true)) {
         let e = sv(&man, "error");
-        return json!({"ok": false, "error": if e.is_empty() { "no manifest".into() } else { e }});
+        return json!({"ok": false, "error": if e.is_empty() { "no manifest".into() } else { crate::remote::clip(&e, 300) }});
     }
     let (mut need, mut have) = (Vec::new(), 0usize);
     let mut bytes: u64 = 0;
@@ -564,7 +604,7 @@ pub fn plan(base: &str, server_id: &str) -> Value {
             if dest.exists() {
                 replace.push(dest.to_string_lossy().into_owned());
             }
-            bytes += size.unwrap_or(0);
+            bytes = bytes.saturating_add(size.unwrap_or(0));
             let mut e = f.as_object().cloned().unwrap_or_default();
             e.insert("dest".into(), json!(dest.to_string_lossy()));
             e.insert("url".into(), json!(url));
@@ -575,9 +615,9 @@ pub fn plan(base: &str, server_id: &str) -> Value {
     // compressed packages that cover some of what is missing (acemod.rs):
     // what is actually downloaded shrinks by what they save
     let acemods = crate::acemod::usable(&man, &need);
-    let saved: i64 = acemods.iter().map(|a| a.get("raw_bytes").and_then(|v| v.as_u64()).unwrap_or(0) as i64
-        - a.get("size").and_then(|v| v.as_u64()).unwrap_or(0) as i64).sum();
-    let download = (bytes as i64 - saved.max(0)).max(0) as u64;
+    let saved = acemods.iter().map(|a| crate::remote::count(a.get("raw_bytes")) - crate::remote::count(a.get("size")))
+        .fold(0i64, |a, b| a.saturating_add(b));
+    let download = bytes.saturating_sub(saved.max(0) as u64);
     let (stale, confirm_remove): (Vec<String>, Vec<String>) = stale_files(&man).into_iter().partition(|p| allowed(Path::new(p)));
     json!({"ok": true, "server": man.get("server").cloned().unwrap_or(json!({})),
            "need": need, "have": have,
@@ -1156,6 +1196,27 @@ pub fn installed_cars() -> Vec<String> {
 #[cfg(test)]
 mod under_tests {
     use super::under;
+
+    #[test]
+    fn a_host_only_shows_what_is_expected() {
+        use super::{for_page, servers_of};
+        use serde_json::json;
+        let bad = "<img src=x>";
+        let e = json!({"id": "a", "name": "n".repeat(900), "port": bad, "kind": "game", "required_mods": ["m", 3, {"x": 1}], "required_tracks": bad,
+            "content_bytes": bad, "manifest": bad, "other": bad});
+        let s = &servers_of(&json!({"servers": [e, 5]})).unwrap();
+        assert_eq!(s, &[json!({"id": "a", "name": "n".repeat(200), "description": "", "ip": "", "port": 0, "kind": "game", "required_mods": ["m"],
+            "required_tracks": [], "required_ac1_cars": [], "required_ac1_tracks": [], "join": "", "content_bytes": 0})]);
+        assert!(servers_of(&json!({"servers": bad})).is_none());
+        let long = "D:\\".to_string() + &"x".repeat(5000);
+        let p = for_page(json!({"ok": true, "server": bad, "need": [{"path": "p", "size": bad, "sha256": {"a": 1}, "dest": "D:\\p", "url": "u", "x": bad}], "have": 1,
+            "acemods": [{"kind": "car", "name": "a", "size": bad, "meta": bad}], "confirm_replace": [long], "missing_on_host": ["mod a", 3, {"a": bad}]}));
+        assert_eq!(p["need"], json!([{"path": "p", "size": 0, "sha256": "", "kind": "", "dest": "D:\\p", "url": "u"}]));
+        assert_eq!(p["acemods"], json!([{"kind": "car", "name": "a", "size": 0, "raw_bytes": 0}]));
+        assert_eq!((p["confirm_replace"][0].as_str(), p["missing_on_host"].clone()), (Some(long.as_str()), json!(["mod a", "3", ""])));
+        assert!(!p.to_string().contains(bad));
+        assert_eq!(for_page(json!({"ok": false, "error": "x"})), json!({"ok": false, "error": "x"}));
+    }
 
     #[test]
     fn only_plain_components() {

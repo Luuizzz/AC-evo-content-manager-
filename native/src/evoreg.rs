@@ -75,22 +75,23 @@ fn norm(rec: &Value) -> Value {
     let info = rec.get("info").filter(|t| t.is_object()).unwrap_or(&empty);
     let key = s_or(rec.get("key"));
     let tid = s_or(track.get("id"));
+    let show = |v: String, max: usize| crate::remote::clip(&v, max);
     json!({
-        "server_id": if key.is_empty() { format!("{ip}:{port}") } else { key },
-        "server_name": ({ let n = s_or(rec.get("name")); if n.is_empty() { "(unnamed)".to_string() } else { n } }),
-        "server_ip": ip, "server_tcp_port": port, "server_udp_port": port,
-        "track": if tid.is_empty() { s_or(track.get("name")) } else { tid },
-        "layout": s_or(track.get("layout")),
+        "server_id": show(if key.is_empty() { format!("{ip}:{port}") } else { key }, 200),
+        "server_name": ({ let n = show(s_or(rec.get("name")), 200); if n.is_empty() { "(unnamed)".to_string() } else { n } }),
+        "server_ip": show(ip, 255), "server_tcp_port": port, "server_udp_port": port,
+        "track": show(if tid.is_empty() { s_or(track.get("name")) } else { tid }, 200),
+        "layout": show(s_or(track.get("layout")), 200),
         // ⚠ live.players is the LIST of drivers; the number is live.count
         "players": int(live.get("count")),
         "max_players": int(info.get("pits")),
-        "game_mode": s_or(info.get("mode")).to_uppercase(),
+        "game_mode": show(s_or(info.get("mode")).to_uppercase(), 40),
         "source": "evoforge",
-        "track_origin": s_or(track.get("origin")),
-        "share_url": s_or(share.get("url")),
-        "content": rec.get("content").filter(|c| c.as_array().map(|a| !a.is_empty()).unwrap_or(false)).cloned().unwrap_or(json!([])),
-        "country": s_or(rec.get("country")),
-        "page": s_or(rec.get("page")),
+        "track_origin": show(s_or(track.get("origin")), 200),
+        // (half an address is none)
+        "share_url": crate::remote::name(share.get("url"), 500).unwrap_or_default(),
+        "country": show(s_or(rec.get("country")), 60),
+        "page": crate::remote::name(rec.get("page"), 500).unwrap_or_default(),
     })
 }
 

@@ -46,7 +46,7 @@ fn why(code: u16, body: &str, what: &str) -> String {
     }
     if let Ok(v) = serde_json::from_str::<Value>(body) {
         if let Some(e) = v.get("error").and_then(|e| e.as_str()).filter(|e| !e.is_empty()) {
-            return format!("{what}: {e}");
+            return format!("{what}: {}", crate::remote::clip(e, 300));
         }
     }
     format!("{what}: HTTP {code}")
@@ -145,7 +145,7 @@ pub fn check(base: &str, token: &str) -> Value {
     }
     let got: Value = r.text().ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
     if got.get("authorised") == Some(&json!(true)) {
-        return json!({"ok": true, "remote_admin": got.get("remote_admin")});
+        return json!({"ok": true, "remote_admin": crate::remote::flag(got.get("remote_admin"))});
     }
     if got.get("remote_admin") != Some(&json!(true)) {
         return json!({"ok": false, "error": "that ACECM is not accepting remote administration - start it with --headless, or turn remote admin on in its Settings"});
@@ -192,7 +192,7 @@ pub fn send(profile: &Value, base: &str, token: &str, overwrite: bool, progress:
         }
         match post_json(&base, "/api/drop", token, &json!({"id": did, "overwrite": overwrite}), 600) {
             Ok(r) if r.get("ok") == Some(&json!(true)) => done.push(name.clone()),
-            Ok(r) => return json!({"ok": false, "error": format!("{name}: {}", r.get("error").map(|e| e.to_string()).unwrap_or_default().trim_matches('"'))}),
+            Ok(r) => return json!({"ok": false, "error": format!("{name}: {}", crate::remote::text(r.get("error"), 300))}),
             Err(PostErr::Http(c, b)) => return json!({"ok": false, "error": why(c, &b, name)}),
             Err(PostErr::Other(e)) => return json!({"ok": false, "error": format!("sending {name}: {e}")}),
         }
@@ -203,7 +203,7 @@ pub fn send(profile: &Value, base: &str, token: &str, overwrite: bool, progress:
             .and_then(|s| { sent = s; post_json(&base, "/api/drop", token, &json!({"id": did, "overwrite": overwrite}), 3600) });
         match r {
             Ok(r) if r.get("ok") == Some(&json!(true)) => done.push(folder.clone()),
-            Ok(r) => return json!({"ok": false, "error": format!("{folder}: {}", r.get("error").map(|e| e.to_string()).unwrap_or_default().trim_matches('"'))}),
+            Ok(r) => return json!({"ok": false, "error": format!("{folder}: {}", crate::remote::text(r.get("error"), 300))}),
             Err(PostErr::Http(c, b)) => return json!({"ok": false, "error": why(c, &b, folder)}),
             Err(PostErr::Other(e)) => return json!({"ok": false, "error": format!("sending {folder}: {e}")}),
         }
@@ -312,7 +312,7 @@ pub fn send_server_build(base: &str, token: &str, progress: Option<Tick>) -> Val
     };
     if r.get("ok") != Some(&json!(true)) {
         let e = r.get("error").and_then(|e| e.as_str()).filter(|e| !e.is_empty()).unwrap_or("the server refused it");
-        return json!({"ok": false, "error": e});
+        return json!({"ok": false, "error": crate::remote::clip(e, 300)});
     }
     logs::info(format!("sent a {}-file server build to {base}", files.len()));
     json!({"ok": true, "files": files.len(), "bytes": zsize, "applied": r.get("applied"), "root": r.get("root")})

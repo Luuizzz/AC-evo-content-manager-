@@ -71,6 +71,7 @@ pub mod profiles;
 pub mod protos;
 pub mod roammap;
 pub mod registry;
+pub mod remote;
 pub mod push;
 pub mod serverproc;
 pub mod safefs;

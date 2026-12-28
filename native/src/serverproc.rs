@@ -308,7 +308,7 @@ pub fn status(profile: &Value) -> Value {
         let c = reqwest::blocking::Client::builder().no_proxy().timeout(Duration::from_millis(350)).build().ok()
             .and_then(|c| c.get(format!("http://127.0.0.1:{http}/")).send().ok())
             .and_then(|r| r.text().ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .and_then(|v| v.get("clients").cloned());
+            .and_then(|v| v.get("clients").and_then(|c| c.as_u64())).map(|n| json!(n));
         // (the server's own page is gone since the December 2026 builds: its log
         // tells who came and went)
         st["clients"] = c.or_else(|| players_in_log(&profile_log(profile)).map(|n| json!(n))).unwrap_or(Value::Null);

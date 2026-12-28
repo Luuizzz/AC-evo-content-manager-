@@ -109,7 +109,7 @@ fn discover() -> Result<Gateway, String> {
             Ok(x) => x,
             Err(e) => { last = e.to_string(); continue; }
         };
-        let name = tag(&xml, "friendlyName").unwrap_or("router").to_string();
+        let name = crate::remote::clip(tag(&xml, "friendlyName").unwrap_or("router"), 100);
         for svc in SERVICES {
             let Some(i) = xml.find(&format!("<serviceType>{svc}</serviceType>")) else { continue };
             // the controlURL of THIS <service> block
@@ -159,8 +159,8 @@ fn soap(gw: &Gateway, action: &str, args: &[(&str, String)]) -> Result<String, S
     if ok {
         return Ok(text);
     }
-    let code = tag(&text, "errorCode").unwrap_or("?");
-    let desc = tag(&text, "errorDescription").unwrap_or("");
+    let code = &crate::remote::clip(tag(&text, "errorCode").unwrap_or("?"), 10)[..];
+    let desc = crate::remote::clip(tag(&text, "errorDescription").unwrap_or(""), 200);
     Err(match code {
         "718" => "the router already maps that port to another device".to_string(),
         "725" => "the router only allows permanent mappings and refused".to_string(),
@@ -173,7 +173,7 @@ fn soap(gw: &Gateway, action: &str, args: &[(&str, String)]) -> Result<String, S
 pub fn external_ip() -> Result<String, String> {
     let gw = gateway()?;
     let r = soap(&gw, "GetExternalIPAddress", &[])?;
-    tag(&r, "NewExternalIPAddress").filter(|s| !s.is_empty()).map(String::from).ok_or_else(|| "the router did not say".into())
+    tag(&r, "NewExternalIPAddress").filter(|s| s.parse::<std::net::IpAddr>().is_ok()).map(String::from).ok_or_else(|| "the router did not say".into())
 }
 
 /// Map `port`/`proto` (TCP or UDP) on the router to this PC.

@@ -173,6 +173,50 @@ fn ask(addr: &str, req: &Value, timeout_ms: u64) -> Result<(Value, u128), String
     Ok((v, rtt))
 }
 
+/// What a server says of itself, as the page expects it: only what it knows,
+/// each of its own kind and with an end.
+fn clean_info(v: &Value) -> Value {
+    use crate::remote::{count, flag, name, names, num, text};
+    let mut out = serde_json::Map::new();
+    for (k, max) in [("name", 80), ("motd", 300)] {
+        out.insert(k.into(), json!(text(v.get(k), max)));
+    }
+    for k in ["track", "layout"] {
+        if let Some(s) = name(v.get(k), 200) {
+            out.insert(k.into(), json!(s));
+        }
+    }
+    for k in ["port", "max", "uptime"] {
+        if num(v.get(k)).is_some() {
+            out.insert(k.into(), json!(count(v.get(k))));
+        }
+    }
+    out.insert("password".into(), json!(flag(v.get("password"))));
+    if let Some([at, speed]) = v.get("tod").and_then(|t| t.as_array()).map(|a| [num(a.first()), num(a.get(1))]) {
+        if let (Some(at), Some(speed)) = (at, speed) {
+            out.insert("tod".into(), json!([at.clamp(0.0, 1e6), speed.clamp(0.0, 1e6)]));
+        }
+    }
+    out.insert("cars".into(), json!(names(v.get("cars"), 1000, 200)));
+    let rows = |k: &str, max: usize, nums: &[&str]| -> Option<Vec<Value>> {
+        Some(v.get(k)?.as_array()?.iter().filter(|x| x.is_object()).take(max).map(|x| {
+            let mut r = json!({"name": text(x.get("name"), 80), "car": text(x.get("car"), 200)});
+            for n in nums.iter().filter(|n| num(x.get(**n)).is_some()) {
+                r[*n] = json!(count(x.get(*n)));
+            }
+            r
+        }).collect())
+    };
+    // the drivers; the answer to a discovery only counts them
+    if let Some(l) = rows("players", 256, &["id", "laps", "last_ms", "best_ms", "secs"]) {
+        out.insert("players".into(), json!(l));
+    } else if num(v.get("players")).is_some() {
+        out.insert("players".into(), json!(count(v.get("players"))));
+    }
+    out.insert("board".into(), json!(rows("board", 200, &["ms"]).unwrap_or_default()));
+    Value::Object(out)
+}
+
 /// POST /api/evoview/server_info {addr}: the server's info and the time a
 /// connection took (its ping, near enough).
 pub fn query(body: &Value) -> Value {
@@ -181,7 +225,7 @@ pub fn query(body: &Value) -> Value {
     };
     match ask(&addr, &json!({"t": "info"}), 2500) {
         Ok((v, rtt)) if v["t"] == "info" => {
-            let mut v = v;
+            let mut v = clean_info(&v);
             v["ok"] = json!(true);
             v["addr"] = json!(addr);
             v["ping_ms"] = json!(rtt);
@@ -227,15 +271,15 @@ pub fn discover() -> Value {
         if n < 2 || b[0] != 0x21 {
             continue;
         }
-        let Ok(mut v) = serde_json::from_slice::<Value>(&b[1..n]) else { continue };
-        let port = v["port"].as_u64().unwrap_or(from.port() as u64);
+        let Some(mut v) = serde_json::from_slice::<Value>(&b[1..n]).ok().filter(|v| v.is_object()).map(|v| clean_info(&v)) else { continue };
+        let port = v["port"].as_u64().and_then(|p| u16::try_from(p).ok()).filter(|p| *p != 0).unwrap_or(from.port());
         // ours answers on loopback and on the LAN address: list it once,
         // by the address others would use
         // (an address this PC owns - any adapter, VirtualBox's too - binds)
         let mine = from.ip().is_loopback() || std::net::UdpSocket::bind((from.ip(), 0)).is_ok();
         let ip = if mine { lan.clone().unwrap_or_else(|| "127.0.0.1".into()) } else { from.ip().to_string() };
         let addr = format!("{ip}:{port}");
-        if found.iter().any(|f| f["addr"] == json!(addr)) {
+        if found.len() >= 200 || found.iter().any(|f| f["addr"] == json!(addr)) {
             continue;
         }
         v["addr"] = json!(addr);
@@ -265,7 +309,13 @@ pub fn admin(body: &Value) -> Value {
     }
     match ask(&format!("127.0.0.1:{port}"), &req, 2000) {
         Ok((v, _)) if v["t"] == "refused" => json!({"ok": false, "error": "this evoview cannot do that yet - update tools\\evoview.exe"}),
-        Ok((v, _)) => v,
+        Ok((v, _)) => {
+            let mut r = json!({"ok": v["ok"] == true});
+            if v["ok"] != true {
+                r["error"] = json!(crate::remote::text(v.get("error"), 300));
+            }
+            r
+        }
         Err(e) => json!({"ok": false, "error": e}),
     }
 }
@@ -479,7 +529,7 @@ pub fn state() -> Value {
     // the live list from the server itself (an older evoview: the count only)
     if let Ok((i, _)) = ask(&format!("127.0.0.1:{port}"), &json!({"t": "info"}), 800) {
         if i["t"] == "info" {
-            v["info"] = i;
+            v["info"] = clean_info(&i);
             v["players"] = json!(v["info"]["players"].as_array().map_or(0, |a| a.len()));
         }
     }
@@ -497,6 +547,45 @@ mod tests {
         assert_eq!(norm_addr("[::1]:9751").as_deref(), Some("[::1]:9751"));
         assert_eq!(norm_addr("a b"), None);
         assert_eq!(norm_addr(""), None);
+    }
+
+    #[test]
+    fn a_server_cannot_send_what_it_likes() {
+        use serde_json::json;
+        let bad = "<img src=x onerror=alert(1)>";
+        let v = super::clean_info(&json!({"t": "info", "ok": false, "old": true, "note": bad, "name": "n".repeat(9000), "motd": {"a": 1}, "track": "t".repeat(9000),
+            "layout": 3, "max": bad, "uptime": [1], "password": "x", "tod": [bad, 1], "cars": ["ks_a", 7, {"x": 1}], "extra": bad,
+            "players": [{"id": 2, "name": 5, "car": "c", "laps": bad, "best_ms": 90123.4, "secs": -4, "more": bad}, bad], "board": bad}));
+        assert_eq!(v, json!({"name": "n".repeat(80), "motd": "", "password": true, "cars": ["ks_a"],
+            "players": [{"name": "5", "car": "c", "id": 2, "best_ms": 90123, "secs": 0}], "board": []}));
+        let many = super::clean_info(&json!({"players": vec![json!({"name": "a"}); 5000], "board": vec![json!({"ms": 1}); 5000], "cars": vec!["a"; 5000]}));
+        assert_eq!([256, 200, 1000], ["players", "board", "cars"].map(|k| many[k].as_array().unwrap().len()));
+    }
+
+    #[test]
+    fn an_honest_server_stays_as_it_was() {
+        use serde_json::json;
+        let i = json!({"name": "Ñ", "motd": "hi", "track": "ac1:imola/gp", "layout": "gp", "port": 9750, "max": 16, "uptime": 61, "password": false,
+            "tod": [840.5, 1.0], "cars": ["ac1:x"], "players": [{"name": "A", "car": "ac1:x", "id": 1, "laps": 3, "last_ms": 91000, "best_ms": 90000, "secs": 5}],
+            "board": [{"name": "A", "car": "ac1:x", "ms": 90000}]});
+        assert_eq!(super::clean_info(&i), i);
+        assert_eq!(super::clean_info(&json!({"players": 4}))["players"], 4);
+    }
+
+    /// Over a real connection.
+    #[test]
+    fn what_a_query_brings() {
+        use serde_json::json;
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let h = std::thread::spawn(move || {
+            let mut s = l.accept().unwrap().0;
+            assert_eq!(super::read_msg(&mut s).unwrap()["t"], "info");
+            super::write_msg(&mut s, &json!({"t": "info", "name": "x", "ping_ms": "<b>", "addr": "<b>", "players": [{"laps": "<b>"}]})).unwrap();
+        });
+        let r = super::query(&json!({"addr": addr}));
+        h.join().unwrap();
+        assert!(r["ok"] == true && r["ping_ms"].is_u64() && r["addr"] == json!(addr) && !r.to_string().contains("<b>"), "{r}");
     }
 
     #[test]

@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 
 use axum::extract::{ConnectInfo, Request};
-use axum::http::{header, Method, StatusCode};
+use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 
@@ -102,6 +102,23 @@ fn index_html(raw: &str, web: &Path) -> String {
     out.replace("__ACECM_THEME__", &theme())
 }
 
+/// What a page of ours may load and run: its own files, and the scripts that
+/// stand in it as it is served.
+/// ⚠ The browser hashes them after turning every line end into \n.
+fn policy(page: &str) -> String {
+    use base64::Engine;
+    use sha2::Digest;
+    let re = regex_lite::Regex::new(r"(?is)<script(\s[^>]*)?>(.*?)</script\s*>").unwrap();
+    let src = regex_lite::Regex::new(r"(?i)\ssrc\s*=").unwrap();
+    let page = page.replace("\r\n", "\n").replace('\r', "\n");
+    let mut own = String::new();
+    for c in re.captures_iter(&page).filter(|c| !c.get(1).is_some_and(|a| src.is_match(a.as_str()))) {
+        own.push_str(&format!(" 'sha256-{}'", base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(c[2].as_bytes()))));
+    }
+    format!("default-src 'self'; script-src 'self'{own}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
+        connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+}
+
 pub fn serve(path: &str, query: &str) -> Response {
     let rel = match path {
         "/" | "" => "index.html",
@@ -113,12 +130,13 @@ pub fn serve(path: &str, query: &str) -> Response {
     let Ok(bytes) = std::fs::read(&full) else { return StatusCode::NOT_FOUND.into_response() };
     // ⚠ kept only under the name index.html gave it (?v=<what is in it>)
     let keep = if query.starts_with("v=") { "max-age=31536000, immutable" } else { "no-store" };
-    let body: Vec<u8> = if rel == Path::new("index.html") {
-        index_html(&String::from_utf8_lossy(&bytes), &web).into_bytes()
-    } else {
-        bytes
-    };
-    ([(header::CONTENT_TYPE, mime(&full)), (header::CACHE_CONTROL, keep)], body)
+    let kind = mime(&full);
+    if !kind.starts_with("text/html") {
+        return ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, keep)], bytes).into_response();
+    }
+    let raw = String::from_utf8_lossy(&bytes);
+    let page = if rel == Path::new("index.html") { index_html(&raw, &web) } else { raw.into_owned() };
+    ([(header::CONTENT_TYPE, kind.to_string()), (header::CACHE_CONTROL, keep.to_string()), (header::CONTENT_SECURITY_POLICY, policy(&page))], page)
         .into_response()
 }
 
@@ -126,13 +144,15 @@ pub fn serve(path: &str, query: &str) -> Response {
 async fn answer(ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request) -> Response {
     let path = req.uri().path();
     let get = req.method() == Method::GET || req.method() == Method::HEAD;
-    if path.starts_with("/api/") {
+    let mut r = if path.starts_with("/api/") {
         crate::api::handle(peer.ip(), req).await
     } else if get {
         serve(path, req.uri().query().unwrap_or(""))
     } else {
         StatusCode::NOT_FOUND.into_response()
-    }
+    };
+    r.headers_mut().insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    r
 }
 
 /// Serves until the app quits.
@@ -167,6 +187,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&web);
     }
 
+    #[test]
+    fn only_its_own_scripts_run() {
+        // printf 'a()\nb()' | openssl dgst -sha256 -binary | base64
+        const H: &str = "'sha256-ibDq25dfxIOXFsZCi7JYnQkIbM0rgaCZ1K4jOsB5hdI='";
+        let one = policy("<script>a()\nb()</script>");
+        assert!(one.contains(&format!("script-src 'self' {H};")), "{one}");
+        assert!(!one.contains("script-src 'self' 'unsafe-inline'") && one.contains("connect-src 'self';"));
+        assert_eq!(policy("<script>a()\r\nb()</script>"), one);
+        assert_eq!(policy("<SCRIPT type=\"text/javascript\">a()\nb()</SCRIPT ><script src=\"/js/a.js\"></script>"), one);
+        assert!(policy("<p>no script</p><script src='x.js'></script>").contains("script-src 'self';"));
+        assert_eq!(policy("<script>a</script><script>b</script>").matches("'sha256-").count(), 2);
+    }
+
     /// Nothing the page links stays without a version.
     #[test]
     fn the_page_itself() {
@@ -175,5 +208,10 @@ mod tests {
         let out = index_html(&raw, &web);
         assert!(!out.contains(".js\"") && !out.contains(".css\""));
         assert!(out.matches("?v=").count() >= 4);
+        assert!(!out.contains("__ACECM_THEME__"));
+        assert_eq!(policy(&out).matches("'sha256-").count(), out.matches("<script>").count());
+        for on in [" onclick=", " onerror=", " onload=", "javascript:"] {
+            assert!(!out.contains(on), "{on}");
+        }
     }
 }

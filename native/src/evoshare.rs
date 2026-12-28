@@ -87,10 +87,16 @@ pub fn manifest(base: &str) -> Value {
     if !d.is_object() || !has {
         return json!({"ok": false, "error": "not a content share"});
     }
-    let mut out = Map::new();
-    out.insert("ok".into(), json!(true));
-    out.extend(d.as_object().cloned().unwrap_or_default());
-    Value::Object(out)
+    clean_manifest(&d)
+}
+
+/// ⚠ A file name that is too long is no name at all: its item is left out.
+fn clean_manifest(d: &Value) -> Value {
+    use crate::remote::{count, name, text};
+    let content: Vec<Value> = d.get("content").and_then(|v| v.as_array()).into_iter().flatten().take(1000).filter_map(|c| Some(json!({
+        "id": text(c.get("id"), 200), "name": text(c.get("name"), 200), "kind": text(c.get("kind"), 20),
+        "file": name(c.get("file"), 255)?, "bytes": count(c.get("bytes"))}))).collect();
+    json!({"ok": true, "name": text(d.get("name"), 200), "max": count(d.get("max")), "active": count(d.get("active")), "content": content})
 }
 
 /// The pack's entry table (served gzipped).
@@ -109,10 +115,10 @@ pub fn index(base: &str, fname: &str) -> Value {
         Ok(d) => d,
         Err(e) => return json!({"ok": false, "error": format!("bad index: {e}")}),
     };
-    let mut out = Map::new();
-    out.insert("ok".into(), json!(true));
-    out.extend(d.as_object().cloned().unwrap_or_default());
-    Value::Object(out)
+    if !d.get("entries").is_some_and(|e| e.is_array()) {
+        return json!({"ok": false, "error": "bad index: it lists nothing"});
+    }
+    json!({"ok": true, "entries": d["entries"], "bytes": int(d.get("bytes"))})
 }
 
 /// Pack path (content\tracks\X\...) -> the path destination() understands.
@@ -190,9 +196,9 @@ pub fn plan(base: &str, fname: &str, kind: &str) -> Value {
             have += 1;
             continue;
         }
-        need.push(json!({"n": e.get("n"), "rel": r, "dest": dest.to_string_lossy(), "o": int(e.get("o")), "s": size}));
+        need.push(json!({"n": sv(e, "n"), "rel": r, "dest": dest.to_string_lossy(), "o": int(e.get("o")), "s": size}));
     }
-    let bytes: u64 = need.iter().map(|x| int(x.get("s"))).sum();
+    let bytes = need.iter().fold(0u64, |a, x| a.saturating_add(int(x.get("s"))));
     json!({"ok": true, "total": entries.len(), "have": have, "skipped": skipped, "need": need, "bytes": bytes,
            "pack_bytes": int(idx.get("bytes"))})
 }
@@ -448,4 +454,19 @@ fn run_car(base: &str, fname: &str) -> Result<(), String> {
     set(json!({"active": false, "phase": "done", "kind": "car", "dest": dest.to_string_lossy(), "wrote_descriptor": wrote, "note": note}));
     crate::install::after_content_change();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_share_only_says_what_is_asked() {
+        let bad = "<img src=x>";
+        let m = clean_manifest(&json!({"ok": false, "error": bad, "max": bad, "active": 2.0, "other": bad, "content": [
+            {"id": "a", "name": "n".repeat(900), "kind": "car", "file": "a.kspkg", "bytes": bad, "x": bad},
+            {"id": "b", "file": "f".repeat(900)}, {"id": "c"}, 7]}));
+        assert_eq!(m, json!({"ok": true, "name": "", "max": 0, "active": 2,
+            "content": [{"id": "a", "name": "n".repeat(200), "kind": "car", "file": "a.kspkg", "bytes": 0}]}));
+    }
 }

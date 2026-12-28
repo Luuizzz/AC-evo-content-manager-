@@ -49,12 +49,12 @@ pub struct Listen {
 /// The public port: the window, and other ACECMs asking us for content.
 pub fn listen() -> Listen {
     let c = config();
-    let port = c.get("ui_port").and_then(|v| v.as_u64()).unwrap_or(8092) as u16;
+    let port = c.get("ui_port").and_then(|v| v.as_u64()).unwrap_or(crate::edition::PORT as u64) as u16;
     let host = c
         .get("listen")
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "0.0.0.0".to_string());
+        .unwrap_or_else(|| crate::edition::LISTEN.to_string());
     Listen { host, port }
 }

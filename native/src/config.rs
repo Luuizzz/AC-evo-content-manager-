@@ -32,7 +32,7 @@ pub fn defaults() -> Map<String, Value> {
         "update_url": "",
         "update_token": "",
         "ui_port": crate::edition::PORT,
-        "listen": "0.0.0.0",
+        "listen": crate::edition::LISTEN,
         "telemetry_port": 8091,
         "backend_port": 448,
         // Convert page settings (convert.rs): ac1_root, out_dir, threads, memory_gb, upscale
