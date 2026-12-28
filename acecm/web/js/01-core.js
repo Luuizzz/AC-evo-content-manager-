@@ -15,7 +15,7 @@
      07-backend     Settings > Lobby proxy
      08-settings    Settings > ACECM
      09-content     Workshop > Mods and sharing, drag-drop, the progress bar
-     11-gamesettings Settings > Game
+     11-gamesettings Settings > Game (what it shows: 11b-gamecatalog)
      12-remote      fetching content from other people's servers
      14-logs        Settings > Log
      14c-convert    Workshop > Convert

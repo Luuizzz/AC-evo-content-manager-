@@ -54,7 +54,10 @@ fn message_for(idx: &HashMap<String, String>, path: &Path) -> Option<String> {
         Some(i) if name[..i].chars().any(|c| c != '.') => &name[i + 1..],
         _ => "",
     };
-    idx.get(&ext.to_lowercase()).cloned()
+    let ext = ext.to_lowercase();
+    // (the one file whose message is not called like its extension)
+    let ext = if ext == "audiosettings" && idx.contains_key("audiosettingsdata") { "audiosettingsdata".into() } else { ext };
+    idx.get(&ext).cloned()
 }
 
 pub fn state() -> Value {
@@ -371,4 +374,21 @@ pub fn restore(rel: &str) -> Value {
         return json!({"ok": false, "error": e.to_string()});
     }
     json!({"ok": true, "restored": rel})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sound_file_finds_its_message() {
+        let idx = |names: &[&str]| names.iter().map(|n| (n.to_lowercase(), n.to_string())).collect::<HashMap<_, _>>();
+        let of = |idx: &HashMap<String, String>, f: &str| message_for(idx, Path::new(f));
+        let full = idx(&["AudioSettingsData", "VideoSettings"]);
+        assert_eq!(of(&full, "audio.audiosettings").as_deref(), Some("AudioSettingsData"));
+        assert_eq!(of(&full, "video.videosettings").as_deref(), Some("VideoSettings"));
+        assert_eq!(of(&full, "notes.txt"), None);
+        // a schema that names it like the rest keeps working
+        assert_eq!(of(&idx(&["AudioSettings"]), "audio.audiosettings").as_deref(), Some("AudioSettings"));
+    }
 }
