@@ -525,8 +525,30 @@ pub fn apply_conditions(pick: &Value, weather: &str, hour: i64, minute: i64) -> 
 
 /// The opponents car by car: {places: [model, ...], min_strength, ...}. The
 /// answer is JSON as text.
+///
+/// ⚠ Left in the page and asked for: the game's inspector may drop a long
+/// answer it was told to wait for, and an empty one says nothing.
 pub fn set_grid(want: &Value) -> Result<Value, String> {
-    run(&format!("({})({})", js::GRID, want), &menu_page(), 40.0, 1, false)
+    let page = menu_page();
+    let start = format!("(function(){{ window.__acecm_grid = ''; ({})({}).then(function(r){{ window.__acecm_grid = String(r); }}, \
+        function(e){{ window.__acecm_grid = 'failed: ' + String(e && e.message || e); }}); return 'asked'; }})()", js::GRID, want);
+    let r = run(&start, &page, 10.0, 1, false)?;
+    if ok_str(&r).as_deref() != Some("asked") {
+        return Err(format!("the game's page did not run it: {r}"));
+    }
+    let end = std::time::Instant::now() + Duration::from_secs(50);
+    let mut last = String::new();
+    while std::time::Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(250));
+        match run("String(window.__acecm_grid || '')", &page, 5.0, 1, false) {
+            Ok(v) => if !ok_str(&v).unwrap_or_default().is_empty() { return Ok(v) },
+            Err(e) => last = e,
+        }
+        if !listening() {
+            break;
+        }
+    }
+    Err(if last.is_empty() { "no answer".into() } else { last })
 }
 
 /// "pitlane/main|coui://.../ingame.html" or similar.

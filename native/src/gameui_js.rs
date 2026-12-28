@@ -557,6 +557,15 @@ pub const CONDITIONS: &str = r###"
     s0.aggressivness = want.aggressiveness || 'Safe';
     s0.grid_type = 'GameModeSelectionGridType_AUTO';
     s0.single_make = !!want.single_make;
+    /* ⚠ A race with no grid of its own looks for cars of these classes and
+       levels, by default only those next to the player's: with none there the
+       game divides by zero and closes (0.10.2). All of them, then. */
+    if (Array.isArray(s0.class_filter))
+      for (var c = 0; c < s0.class_filter.length; c++) s0.class_filter[c] = true;
+    if (s0.max_evo_pi > 0) {
+      s0.min_pi = Math.floor(s0.min_evo_pi || 0);
+      s0.max_pi = Math.ceil(s0.max_evo_pi);
+    }
     if (want.starting_position)
       s0.starting_position = want.starting_position | 0;
   }
@@ -614,6 +623,16 @@ pub const GRID: &str = r###"
   }
   function good(r){ return /_OK$/.test(String(r && r.response || '')); }
   function say(o){ return JSON.stringify(o); }
+  function arr(l){ return Array.isArray(l) ? l : Object.keys(l || {}).map(function(k){ return l[k]; }); }
+  /* ⚠ The page's own lists are bound to its view: they are filled again, not
+     swapped for others. */
+  function fill(o, name, list){
+    if (!Array.isArray(o[name])) { o[name] = list; return; }
+    o[name].length = 0;
+    list.forEach(function(x, n){ o[name][n] = x; });
+  }
+  var at = 'session';
+  try {
   var cur = GAMEMODESELECTION.Current;
   if (!cur || !cur.sessions || !cur.sessions.length) {
     try { cur = await GAMEMODESELECTION.getGameModeParameters(); }
@@ -631,7 +650,7 @@ pub const GRID: &str = r###"
   /* model name -> the liveries seen of it */
   var cars = {}, seen = {}, drivers = [], pool = [], last = '';
   function learn(list){
-    (list || []).forEach(function(m){
+    arr(list).forEach(function(m){
       if (!m || !m.name) return;
       var k = String(m.name).toLowerCase();
       var id = k + '|' + (m.preset && m.preset.name) + '|' + (m.configuration && m.configuration.name);
@@ -647,6 +666,7 @@ pub const GRID: &str = r###"
     return Object.keys(need).some(function(k){ return (cars[k] || []).length < Math.min(need[k], 4); });
   }
   for (var i = 0; i < 5; i++) {
+    at = 'asking for opponents';
     var r = await req('Opponents', {
       num_opponents: Math.max(places.length, 1), single_make: false,
       class_filter: [true, true, true, true, true, true, true, true, true],
@@ -656,8 +676,9 @@ pub const GRID: &str = r###"
     });
     last = String(r.response || '');
     learn(r.all_ai_models); learn(r.models);
-    if ((r.opponents || []).length > drivers.length) drivers = r.opponents.slice();
-    if ((r.all_opponents || []).length) pool = r.all_opponents;
+    var now = arr(r.opponents);
+    if (now.length > drivers.length) drivers = now.slice();
+    if (arr(r.all_opponents).length) pool = arr(r.all_opponents);
     if (good(r) && !short()) break;
   }
   var known = Object.keys(cars).length;
@@ -681,12 +702,13 @@ pub const GRID: &str = r###"
     places = places.map(function(p, n){ return near[n % near.length].name; });
   }
 
+  at = 'choosing the cars';
   var used = {}, models = [], missing = [];
   places.forEach(function(p){
     var k = p.toLowerCase(), all = cars[k];
     if (!all) { if (missing.indexOf(p) < 0) missing.push(p); return; }
     var n = used[k] = (used[k] || 0) + 1;
-    models.push(JSON.parse(JSON.stringify(all[(n - 1) % all.length])));
+    models.push(Object.assign({}, all[(n - 1) % all.length]));
   });
   if (!models.length) return say({ok: false, error: 'the AI cannot drive any of these cars', missing: missing, known: known});
 
@@ -701,22 +723,28 @@ pub const GRID: &str = r###"
   }
   if (drivers.length < models.length)
     return say({ok: false, error: 'only ' + drivers.length + ' drivers for ' + models.length + ' cars'});
+  at = 'setting the cars';
+  fill(s0, 'models', models);
+  fill(s0, 'opponents', drivers.slice(0, models.length));
   s0.grid_type = 'GameModeSelectionGridType_CUSTOM';
   s0.single_make = false;
-  s0.models = models;
-  s0.opponents = drivers.slice(0, models.length);
   s0.num_opponents = models.length;
-  try { await GAMEMODESELECTION.save(cur.mode, sessions); }
+  at = 'saving';
+  try { await GAMEMODESELECTION.save(cur.mode, sessions, cur.type); }
   catch (e) { return say({ok: false, error: 'not saved: ' + String(e && (e.message || e.response) || e)}); }
 
   /* what the game says it has now, not what it was told */
   var has = [];
   try {
     var back = await GAMEMODESELECTION.getGameModeParameters();
-    has = ((back.sessions || [])[0] || {}).models || [];
+    has = arr(((back.sessions || [])[0] || {}).models);
   } catch (e) {}
   var same = has.length === models.length && has.every(function(m, n){ return m.name === models[n].name; });
   return say({ok: same, error: same ? '' : 'it has ' + has.length + ' of ' + models.length + ' cars', cars: models.length,
               cut: cut, missing: missing, known: known, names: models.map(function(m){ return m.name; })});
+  } catch (e) {
+    try { GAMEMODESELECTION.Current.sessions[0].grid_type = 'GameModeSelectionGridType_AUTO'; } catch (x) {}
+    return say({ok: false, error: at + ': ' + String(e && (e.message || e.response) || e)});
+  }
 })
 "###;

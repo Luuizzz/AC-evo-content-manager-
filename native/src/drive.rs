@@ -2033,7 +2033,7 @@ fn run_sp(pick: &Map<String, Value>) -> Result<(), Cancelled> {
     let poked = enter_and_start(pick)?;
     if !truthy(poked.get("ok")) {
         open_menu_if_waiting(&err_of(&poked, "Start failed"));
-        if ui_failed(&poked, "single player") {
+        if !truthy(poked.get("no_start")) && ui_failed(&poked, "single player") {
             return Ok(());
         }
         set(json!({"phase": "failed", "fault": err_of(&poked, "could not press Start in the UI")}));
@@ -2438,7 +2438,12 @@ fn enter_and_start(pick: &Map<String, Value>) -> Result<Value, Cancelled> {
     if let Some(want) = grid_wanted(pick) {
         set(json!({"phase": "setting_conditions", "hint": if grid_mode(pick) == "custom" { "setting your grid" } else { "choosing the opponents" }}));
         if let Err(e) = place_grid(pick, want)? {
-            return Ok(json!({"ok": false, "error": e}));
+            // (the cars asked for one by one are never swapped for others;
+            // else the game may choose: the filters are wide open)
+            if grid_mode(pick) == "custom" {
+                return Ok(json!({"ok": false, "error": e, "no_start": true}));
+            }
+            logs::warn(format!("drive: {e}; the game chooses the opponents"));
         }
     }
     set(json!({"phase": "starting_session", "hint": "starting the session"}));
