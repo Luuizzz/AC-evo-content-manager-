@@ -339,7 +339,7 @@ fn known(m: &Method, path: &str) -> bool {
             | "/api/browser/plan" | "/api/share" | "/api/progress" | "/api/mods/scan"
             | "/api/library" | "/api/library/clip" | "/api/library/export" | "/api/pack/preview"
             | "/api/registry" | "/api/gamesettings/export" | "/api/models" | "/api/penalties" | "/api/freeroamwalls"
-            | "/api/thumbs/status" | "/api/viewer/job" | "/api/viewer/status" | "/api/viewer/liveries" | "/api/compress" | "/api/compress/status"
+            | "/api/thumbs/status" | "/api/viewer/job" | "/api/viewer/status" | "/api/viewer/liveries" | "/api/compress" | "/api/compress/status" | "/api/modshome"
             | "/api/drive" | "/api/drive/servers" | "/api/evoshare/manifest" | "/api/evoshare/plan" 
             | "/api/events" | "/api/events/snapshot" | "/api/livery" | "/api/car/specs" 
 
@@ -367,7 +367,7 @@ fn known(m: &Method, path: &str) -> bool {
             | "/api/registry/save" | "/api/registry/delete" | "/api/share/track"
             | "/api/auth/rotate" | "/api/auth/remote" | "/api/penalties/set" | "/api/freeroamwalls/set"
             | "/api/thumbs/build" | "/api/thumbs/covers" | "/api/viewer/open" | "/api/viewer/open_track"
-            | "/api/compress/start" | "/api/evoshare/start" 
+            | "/api/compress/start" | "/api/modshome/start" | "/api/modshome/cancel" | "/api/evoshare/start" 
             | "/api/livery/apply" | "/api/livery/populate"
             | "/api/pit/go" | "/api/pit/capture" | "/api/pit/bind" | "/api/hud/mph"
             
@@ -906,6 +906,9 @@ pub async fn handle(peer: IpAddr, req: Request) -> Response {
         (true, "/api/evoview/ffb") => { let b = body.clone(); json_resp(200, &blocking(move || crate::evodrive::set_ffb(&b)).await) }
         (true, "/api/evoview/wheel_setup") => { let b = body.clone(); json_resp(200, &blocking(move || crate::evodrive::wheel_setup(&b)).await) }
         (false, "/api/compress") => { let r = q_flag(&query, "refresh"); json_resp(200, &blocking(move || crate::compress::measure(r, false)).await) }
+        (false, "/api/modshome") => json_resp(200, &blocking(crate::modshome::status).await),
+        (true, "/api/modshome/start") => { let b = body.clone(); json_resp(200, &blocking(move || crate::modshome::start(&b)).await) }
+        (true, "/api/modshome/cancel") => json_resp(200, &crate::modshome::cancel()),
         (false, "/api/compress/status") => json_resp(200, &crate::compress::status()),
         (true, "/api/compress/start") => { let u = bb("undo"); json_resp(200, &blocking(move || crate::compress::start(u)).await) }
         (false, "/api/freeroamwalls") => json_resp(200, &blocking(crate::freeroamwalls::status).await),

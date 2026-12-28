@@ -161,6 +161,46 @@ body:has(.onl:not([style*="none"])) #toast{bottom:84px}
 .lib-pick .lv-g,.lib-pick .lv-stick{background:var(--panel)}
 .ask-box-h{width:min(460px,100%)}
 
+/* Your own grid: the cars to choose from, and the ones on it */
+.pk-box.pk-grid,.pk-box.pk-grid:has(.with-side){width:min(1040px,100%)}
+.pk-grid > .pk-body{display:grid;grid-template-columns:minmax(0,1fr) 380px;overflow:hidden}
+.grid-lib{min-width:0;min-height:0;display:flex;flex-direction:column}
+.grid-lib > .lib{flex:1;min-height:0}
+.pk-grid .lib-pick.with-side{grid-template-columns:minmax(0,1fr) 260px}
+.grid-side{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line)}
+.grid-head{display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 10px 0 16px;font-variant-numeric:tabular-nums}
+.grid-head b{font-weight:600}
+.grid-list{flex:1;min-height:0;overflow:auto}
+.grid-r{display:flex;align-items:center;gap:2px;height:44px;padding:0 8px 0 16px}
+.grid-r:hover{background:rgba(255,255,255,.04)}
+.grid-r .nm{flex:1;min-width:0;margin:0 6px 0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grid-r .n{min-width:20px;text-align:center;font-variant-numeric:tabular-nums}
+.grid-r button{width:26px;min-height:26px;padding:0;font-size:15px}
+.grid-r .th,.grid-pics .th{position:relative;flex:none;width:54px;height:30px;border-radius:4px;overflow:hidden;background:var(--well);
+  display:flex;align-items:center;justify-content:center;color:#4a4a4a}
+.grid-r .th img,.grid-pics .th img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}
+.grid-r .th.has img,.grid-pics .th.has img{opacity:1}
+.grid-none{padding:40px 32px;text-align:center;color:var(--dim)}
+.grid-none b{display:block;margin-bottom:4px;color:var(--fg);font-weight:600}
+.grid-foot{display:flex;flex-direction:column;gap:12px;padding:14px 16px 16px;border-top:1px solid var(--line)}
+.grid-fill{align-items:center;flex-wrap:nowrap}
+.grid-fill input{width:64px}
+.grid-mix{display:flex;align-items:center;gap:9px;cursor:pointer}
+@media (max-width:900px){.pk-grid > .pk-body{grid-template-columns:minmax(0,1fr) 300px}}
+/* on Drive */
+.grid-f{grid-column:1 / -1;margin-bottom:12px}
+.grid-f > span{display:block;margin-bottom:5px;color:var(--dim);font-size:12px}
+.grid-sum{width:100%;min-height:42px;gap:10px;justify-content:flex-start;text-align:left}
+.grid-sum .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grid-sum .dim{font-weight:400}
+.grid-pics{display:flex}
+.grid-pics .th{width:36px;height:24px;border:1px solid var(--panel2)}
+.grid-pics .th + .th{margin-left:-14px}
+
+/* Where the mods are kept */
+.home-bar{height:4px;margin:10px 0;border-radius:2px;background:var(--panel3);overflow:hidden}
+.home-bar i{display:block;height:100%;background:var(--mark)}
+
 /* Find anything */
 .pal-veil{align-items:flex-start;padding-top:12vh}
 .pk-box.pal{width:min(620px,100%);max-height:min(560px,76vh)}
@@ -170,7 +210,7 @@ body:has(.onl:not([style*="none"])) #toast{bottom:84px}
 .pal-q input{height:100%;padding:0;border:0;background:none;color:var(--fg);font-size:15px}
 .pal-list{flex:1;min-height:0;overflow:auto;padding:4px 8px 8px}
 .pal-r{display:flex;align-items:center;gap:12px;height:40px;padding:0 10px 0 8px;border-radius:var(--r);cursor:pointer}
-.pal-r.on{background:var(--panel3)}
+.pal-r.on{background:var(--sel)}
 .pal-r .th{color:var(--dim)}
 .pal-r .nm{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pal-r .r{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;color:var(--dim);font-size:12px}
@@ -253,7 +293,7 @@ kbd{display:inline-block;min-width:18px;padding:0 5px;margin-right:6px;border-ra
 .lv-in > .lv-g,.lv-r{position:absolute;left:0;right:0;contain:strict}
 .lv-r{display:flex;align-items:center;gap:12px;height:40px;padding:0 6px 0 var(--gut);cursor:pointer}
 .lv-r:hover{background:rgba(255,255,255,.04)}
-.lv-r.on{background:var(--panel2)}
+.lv-r.on{background:var(--sel)}
 .lv:focus-visible{outline:none}
 .lv:focus-visible .lv-r.on{box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
 .lv-r .th{position:relative;flex:none;width:54px;height:30px;border-radius:4px;overflow:hidden;background:var(--well);
@@ -267,7 +307,7 @@ kbd{display:inline-block;min-width:18px;padding:0 5px;margin-right:6px;border-ra
 .star{width:28px;min-height:28px;padding:0;background:none;color:var(--dim2);flex:none}
 .no-mine .lv-r .star,.no-mine .dt-top .star{visibility:hidden}
 .star:hover{background:none;color:var(--fg)}
-.star.on{background:none;color:var(--fg)}
+.star.on{background:none;color:var(--mark)}
 .qf .star{width:24px;min-height:24px}
 .star.on svg{fill:currentColor}
 .lv-r .star:not(.on){opacity:0}
@@ -321,7 +361,7 @@ kbd{display:inline-block;min-width:18px;padding:0 5px;margin-right:6px;border-ra
 .rate{display:flex;margin-left:-5px}
 .rate button{width:26px;min-height:28px;padding:0;background:none;color:#555}
 .rate button:hover{color:var(--fg)}
-.rate button.on{color:var(--fg)}
+.rate button.on{color:var(--mark)}
 .rate button.on svg{fill:currentColor}
 .tags{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .tags input{flex:1 1 90px;width:auto;min-width:90px;min-height:24px;padding:0 6px;background:none;border-color:transparent}

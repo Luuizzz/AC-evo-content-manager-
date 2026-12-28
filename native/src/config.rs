@@ -27,6 +27,8 @@ pub fn defaults() -> Map<String, Value> {
         "ace_dir": "",
         "mods_dir": "",
         "client_mods_dir": "",
+        // false: the mods stay in Saved Games with the game on another disk (modshome.rs)
+        "mods_with_game": true,
         "steam_appid": "3058630",
         "update_repo": "",
         "update_url": "",

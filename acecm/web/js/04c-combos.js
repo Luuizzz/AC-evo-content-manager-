@@ -7,7 +7,7 @@
    or a mod adds one, so a track is looked for by its name first. */
 
 const PICK_KEYS = ['via', 'local_id', 'server_id', 'server_ip', 'server_tcp_port', 'server_udp_port', 'car', 'track_index', 'custom_track',
-  'game_mode', 'weather', 'grip', 'tod_hour', 'num_opponents', 'skill_min', 'skill_max', 'aggressiveness', 'single_make', 'duration_min',
+  'game_mode', 'weather', 'grip', 'tod_hour', 'num_opponents', 'skill_min', 'skill_max', 'aggressiveness', 'single_make', 'grid_mode', 'grid', 'grid_shuffle', 'duration_min',
   'practice_min', 'quali_min', 'warmup_min', 'race_laps', 'race_type', 'race_minutes', 'time_mult', 'starting_position',
   'fr_place', 'fr_map', 'fr_traffic', 'fr_traffic_mode', 'fr_experience', 'fr_collisions'];
 
@@ -84,7 +84,7 @@ function pickTrack(pick, tracks, at) {
 }
 
 /* What makes two picks the same: only what counts for that kind of session. */
-const PICK_AI = ['num_opponents', 'single_make', 'skill_min', 'skill_max', 'aggressiveness'];
+const PICK_AI = ['skill_min', 'skill_max', 'aggressiveness'];
 function pickSig(pick, tracks, at) {
   const keys = ['via', 'car'];
   const out = [];
@@ -95,6 +95,11 @@ function pickSig(pick, tracks, at) {
     const x = pickTrack(pick, tracks, at), m = pick.game_mode;
     out.push(x ? `${x.track}/${x.layout}` : pick.custom_track || `${pick.track || pick.track_index}/${pick.layout || ''}`);
     keys.push('game_mode', 'weather', 'grip', 'tod_hour', 'time_mult');
+    if (m === 'RACE_WEEKEND' || m === 'INSTANT_RACE') {
+      // (one saved before there were grids has single_make alone)
+      const who = pick.grid_mode || (pick.single_make === false ? 'auto' : 'same');
+      out.push(who, who === 'custom' ? (pick.grid || []).map(g => `${g.model}*${g.n}`).join() + !!pick.grid_shuffle : String(pick.num_opponents ?? ''));
+    }
     if (m === 'RACE_WEEKEND' || m === 'INSTANT_RACE') keys.push(...PICK_AI, 'race_type', pick.race_type === 'TIME' ? 'race_minutes' : 'race_laps');
     else keys.push('duration_min');
     if (m === 'RACE_WEEKEND') keys.push('practice_min', 'quali_min', 'warmup_min');

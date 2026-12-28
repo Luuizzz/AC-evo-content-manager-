@@ -395,6 +395,8 @@ function paintActivity(s) {
   const c = s.compress || {};
   if (c.active) chips.push({ cls: 'busy', go: 'settings',
     text: t(c.undo ? 'Uncompressing the mods folder…' : 'Compressing the mods folder…') });
+  const mv = s.modshome || {};
+  if (mv.active) chips.push({ cls: 'busy', go: 'settings', text: t('Moving the mods: {pct}%', { pct: mv.total ? Math.floor(mv.done / mv.total * 100) : 0 }) });
   // cars on their way into the running game (liveadd.rs)
   for (const c of s.live_cars || []) {
     const end = c.state !== 'run' && c.state !== 'wait';

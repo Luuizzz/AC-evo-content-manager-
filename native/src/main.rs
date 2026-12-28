@@ -240,6 +240,7 @@ fn main() {
             }
         }
     });
+    std::thread::spawn(acecm::modshome::at_start);
     // track share packs nobody used for days (GBs each), now and every 6 h
     std::thread::spawn(|| loop {
         acecm::registry::prune_track_packs();

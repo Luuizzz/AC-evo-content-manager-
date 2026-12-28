@@ -140,6 +140,70 @@ async function settingsPage() {
     if (st && st.ok && st.active) watchCompress();
   }).catch(() => {});
 
+  /* ---- the mods on the disk of the game (modshome.rs) ----
+     Shown when there is something to do: another disk, or already there. */
+  const homeCard = el('div', 'card');
+  homeCard.hidden = true;
+  homeCard.append(el('h2', null, t('Where the mods are kept')));
+  const homeText = el('div', 'tiny dim'), homeBar = el('div', 'home-bar', '<i></i>'), homeRow = el('div', 'row');
+  homeCard.append(homeText, homeRow);
+  const disk = path => (/^[a-z]:/i.test(path || '') ? path.slice(0, 2).toUpperCase() : path || '');
+  const paintHome = h => {
+    if (!h || !h.ok) return;
+    const j = h.job || {};
+    homeCard.hidden = !(h.can || j.active || h.left);
+    if (j.active) return paintMove(j);
+    homeBar.remove();
+    homeRow.innerHTML = '';
+    const size = fmtDiskGB(h.bytes), short = h.free != null && h.free < h.bytes + 1073741824;
+    homeText.innerHTML = h.linked
+      ? t('<b>{size}</b> of mods are on {disk}, beside the game. The game still finds them through a folder link.', { size, disk: esc(disk(h.linked)) }) + '<br>' + esc(h.linked)
+      : t('<b>{size}</b> of mods are on {disk}, and the game is on {game}. The game only looks in its saves folder; ACECM can keep the files beside the game and leave a folder link there.', { size, disk: esc(disk(h.path)), game: esc(disk(h.home)) }) + '<br>' + esc(h.path);
+    if (h.left) homeText.innerHTML += '<br>' + esc(t('A copy could not be deleted: {path}', { path: h.left }));
+    if (!h.can) return;
+    const to = disk(h.linked ? h.path : h.home);
+    const go = el('button', null, esc(t('Move them to {disk}', { disk: to })));
+    go.disabled = short;
+    if (short) homeRow.append(el('span', 'tiny', esc(t('{disk} needs {need} free and has {free}', { disk: to, need: fmtDiskGB(h.bytes + 1073741824), free: fmtDiskGB(h.free) }))));
+    go.onclick = async () => {
+      if (!await ask(t('Move {size} of mods to {disk}?\n\nEvery file is copied and compared with the original before that is deleted. Close the game first. It can take several minutes, and it can be undone here.', { size, disk: to }), t('Move'))) return;
+      const r = await api('modshome/start', { back: !!h.linked });
+      if (!r || !r.ok) { toast(t((r && r.error) || 'Could not start'), true); return; }
+      watchHome();
+    };
+    homeRow.prepend(go);
+  };
+  const paintMove = j => {
+    homeCard.hidden = false;
+    if (!homeBar.isConnected) homeText.after(homeBar);
+    const pct = j.total ? Math.floor(j.done / j.total * 100) : 0;
+    homeText.textContent = t('Moving the mods: {pct}%. You can leave this page, but do not close ACECM.', { pct });
+    homeBar.firstChild.style.width = pct + '%';
+    if (homeRow.dataset.on === 'stop' && homeRow.firstChild) return;
+    homeRow.dataset.on = 'stop';
+    const stop = el('button', 'sm', esc(t('Stop')));
+    stop.title = t('The mods stay where they were');
+    stop.onclick = () => { stop.disabled = true; api('modshome/cancel', {}); };
+    homeRow.replaceChildren(stop);
+  };
+  const readHome = () => api('modshome', null, { quiet: true }).then(h => { delete homeRow.dataset.on; paintHome(h); });
+  const watchHome = () => {
+    let was = false;
+    livePage('modshome', s => {
+      const j = s.modshome || {};
+      if (j.active) { was = true; paintMove(j); return; }
+      if (!was) return;
+      was = false;
+      if (j.ok) toast(t('The mods are on their new disk'));
+      else if (j.error !== 'stopped') toast(t('The mods were not moved: {why}', { why: t(j.error) }), true);
+      readHome();
+      api('compress?refresh=1').then(paintDisk);
+    });
+    liveKick();
+  };
+  readHome();
+  watchHome();
+
   /* ---- launch the game, on its own -------------------------------------
      ⚠ Deliberately NOT on Drive. Drive writes a session and then launches;
      this just starts the game with nothing set up, which is only useful for
@@ -408,7 +472,7 @@ async function settingsPage() {
     t('Open server ports on my router automatically (UPnP), so players outside my network can join')));
   pc.append(ul);
   // grouped: the game, the network, then this PC
-  p.append(pc, diskCard, ic);
+  p.append(pc, homeCard, diskCard, ic);
 
   const c = el('div', 'card');
   c.innerHTML = '<h2>' + t('Folders and ports') + '</h2>';

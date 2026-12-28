@@ -489,7 +489,11 @@ pub fn apply_conditions(pick: &Value, weather: &str, hour: i64, minute: i64) -> 
         Some(Value::Bool(b)) => *b as i64,
         _ => d,
     };
-    let single = match pick.get("single_make") { None => true, v => truthy(v) };
+    let single = match pick.get("grid_mode").and_then(|v| v.as_str()) {
+        Some("same") => true,
+        Some("auto" | "custom") => false,
+        _ => match pick.get("single_make") { None => true, v => truthy(v) },
+    };
     let weather_v = { let w = s("weather"); if !w.is_empty() { w } else if !weather.is_empty() { weather.to_string() } else { "CLEAR".into() } };
     let mut want = json!({
         "weather": weather_v,
@@ -517,6 +521,12 @@ pub fn apply_conditions(pick: &Value, weather: &str, hour: i64, minute: i64) -> 
         want["duration_min"] = json!(pint(pick, "duration_min", 90));
     }
     run(&format!("({})({})", js::CONDITIONS, want), &menu_page(), 25.0, 2, false)
+}
+
+/// The opponents car by car: {places: [model, ...], min_strength, ...}. The
+/// answer is JSON as text.
+pub fn set_grid(want: &Value) -> Result<Value, String> {
+    run(&format!("({})({})", js::GRID, want), &menu_page(), 40.0, 1, false)
 }
 
 /// "pitlane/main|coui://.../ingame.html" or similar.

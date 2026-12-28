@@ -56,6 +56,7 @@ pub mod lobbyfetch;
 pub mod logs;
 pub mod misc;
 pub mod mods;
+pub mod modshome;
 pub mod pack;
 pub mod penalties;
 pub mod startpatch;

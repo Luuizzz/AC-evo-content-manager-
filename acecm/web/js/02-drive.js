@@ -148,6 +148,9 @@ async function driveScreen(online) {
     skill_max: pick.skill_max ?? 95,
     aggressiveness: pick.aggressiveness || 'Safe',
     single_make: pick.single_make !== false,
+    grid_mode: pick.grid_mode || (pick.single_make === false ? 'auto' : 'same'),
+    grid: Array.isArray(pick.grid) ? pick.grid : [],
+    grid_shuffle: !!pick.grid_shuffle,
     duration_min: pick.duration_min ?? 90,
     practice_min: pick.practice_min ?? 10,
     quali_min: pick.quali_min ?? 15,
@@ -1245,6 +1248,15 @@ async function driveScreen(online) {
     };
     return n;
   }
+  function editGrid() {
+    openGrid({ cars: carModels(d.cars || []), grid: sel.grid, shuffle: sel.grid_shuffle, fill: sel.num_opponents,
+      done: (grid, shuffle) => {
+        sel.grid = grid;
+        sel.grid_shuffle = shuffle;
+        if (grid.length) sel.num_opponents = gridTotal(grid);
+        if (extras.isConnected) paintExtras();
+      } });
+  }
   function paintExtras() {
     extras.innerHTML = '';
     const m = sel.game_mode;
@@ -1275,19 +1287,29 @@ async function driveScreen(online) {
     }
     if (aiModes.includes(m)) {
       extras.append(
-        // the game's slider is min=1 max=32
-        mkf(tt('AI cars'), numInp('num_opponents', 1, 32)),
-        mkf(tt('Same car as you'), (() => {
+        mkf(tt('Opponents\' cars'), (() => {
           const c = el('select');
-          [['true', tt('Yes')], ['false', tt('No')]].forEach(([v, lab]) => {
+          [['same', tt('Same car as you')], ['auto', tt('The game chooses')], ['custom', tt('Your own grid')]].forEach(([v, lab]) => {
             const o = el('option', null, lab);
             o.value = v;
-            if (String(sel.single_make) === v) o.selected = true;
+            if (sel.grid_mode === v) o.selected = true;
             c.append(o);
           });
-          c.onchange = () => { sel.single_make = c.value === 'true'; };
+          c.onchange = () => {
+            sel.grid_mode = c.value;
+            sel.single_make = c.value === 'same';
+            paintExtras();
+            if (c.value === 'custom' && !sel.grid.length) editGrid();
+          };
           return c;
         })()),
+        // the game's slider is min=1 max=32
+        ...(sel.grid_mode === 'custom' ? [] : [mkf(tt('AI cars'), numInp('num_opponents', 1, 32))]),
+        ...(sel.grid_mode === 'custom' ? [(() => {
+          const l = el('div', 'f grid-f');
+          l.append(el('span', null, tt('Grid')), gridField(sel.grid, editGrid));
+          return l;
+        })()] : []),
         // ⚠ the game's skill slider starts at 80, not 0 - anything lower has
         // no position on it
         mkf(tt('AI skill min'), numInp('skill_min', 80, 100)),
@@ -2185,6 +2207,12 @@ async function driveScreen(online) {
     });
     // the one-line status is only for "nothing running": the checklist
     // carries everything about a job
+    if (phase === 'launched' && r.grid && driveScreen._gridSaid !== r.started) {
+      driveScreen._gridSaid = r.started;
+      const out = r.grid.missing || [];
+      if (out.length) toast(tt('Left out of the grid, the AI cannot drive them: {names}', { names: out.map(m => { const c = (d.cars || []).find(x => x.model === m); return c ? c.label : m; }).join(', ') }), true);
+      else if (r.grid.cut) toast(tt('This track takes fewer cars: {n} left out of the grid', { n: r.grid.cut }), true);
+    }
     if (busy || !stepsBox.hidden) st.textContent = '';
     else st.textContent = goHint(r.game_running);
     // a finished list capture brings new servers: rebuild once for it
@@ -2270,6 +2298,9 @@ async function driveScreen(online) {
     if (sel.via === 'sp' && !pickedTrack()) { toast(tt('Pick a track first'), true); return; }
     if (sel.via === 'server' && !sel.server_ip && !sel.server_id) {
       toast(tt('Pick a public server first'), true); return;
+    }
+    if (sel.via === 'sp' && aiModes.includes(sel.game_mode) && sel.grid_mode === 'custom' && !sel.grid.length) {
+      toast(tt('Your grid has no cars'), true); editGrid(); return;
     }
     const via = sel.via;
     if (via === 'local' && !sel.local_id) {

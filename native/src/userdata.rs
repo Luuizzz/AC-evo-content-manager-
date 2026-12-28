@@ -147,7 +147,8 @@ fn a_pick(v: Option<&Value>) -> Res<Value> {
         return Err("the pick is empty".into());
     }
     for k in crate::drive::defaults().keys() {
-        if m.get(k).is_some_and(|x| x.is_object() || x.is_array()) {
+        // (`grid` alone is a list: the cars of an own grid)
+        if m.get(k).is_some_and(|x| if k == "grid" { !x.is_array() && !x.is_null() } else { x.is_object() || x.is_array() }) {
             return Err(format!("the pick's {k} is not valid"));
         }
     }

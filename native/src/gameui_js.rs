@@ -596,3 +596,107 @@ pub const CONDITIONS: &str = r###"
        + ' tod:' + nowT + ' ai:' + nowAi;
 })
 "###;
+
+/// An own grid. The cars and drivers are asked from the game, with the same
+/// request its grid page makes: each car comes complete (its guid, presets
+/// and paint), so nothing about a car is made up here.
+pub const GRID: &str = r###"
+(async function(want){
+  if (!window.GAMEMODESELECTION || !GAMEMODESELECTION.Client) return 'no-GAMEMODESELECTION';
+  function req(cmd, payload){
+    return new Promise(function(resolve){
+      var done = false;
+      function end(r){ if (!done) { done = true; resolve(r || {}); } }
+      setTimeout(function(){ end({response: 'timeout'}); }, 9000);
+      try { GAMEMODESELECTION.Client.request(cmd, payload || {}, end); }
+      catch (e) { end({response: String(e && e.message || e)}); }
+    });
+  }
+  function good(r){ return /_OK$/.test(String(r && r.response || '')); }
+  function say(o){ return JSON.stringify(o); }
+  var cur = GAMEMODESELECTION.Current;
+  if (!cur || !cur.sessions || !cur.sessions.length) {
+    try { cur = await GAMEMODESELECTION.getGameModeParameters(); }
+    catch (e) { return say({ok: false, error: 'no session: ' + String(e && (e.message || e.response) || e)}); }
+  }
+  var sessions = (cur && cur.sessions) || [];
+  var s0 = sessions[0];
+  if (!s0) return say({ok: false, error: 'no session'});
+  var places = want.places.slice();
+  var most = s0.track_item && s0.track_item.max_drivers > 1 ? s0.track_item.max_drivers - 1 : 0;
+  var cut = most && places.length > most ? places.length - most : 0;
+  if (cut) places = places.slice(0, most);
+
+  /* model name -> the liveries seen of it */
+  var cars = {}, seen = {}, drivers = [], pool = [], last = '';
+  function learn(list){
+    (list || []).forEach(function(m){
+      if (!m || !m.name) return;
+      var k = String(m.name).toLowerCase();
+      var id = k + '|' + (m.preset && m.preset.name) + '|' + (m.configuration && m.configuration.name);
+      if (seen[id]) return;
+      seen[id] = true;
+      (cars[k] = cars[k] || []).push(m);
+    });
+  }
+  function short(){
+    var need = {};
+    places.forEach(function(p){ var k = p.toLowerCase(); need[k] = (need[k] || 0) + 1; });
+    return Object.keys(need).some(function(k){ return (cars[k] || []).length < Math.min(need[k], 4); });
+  }
+  for (var i = 0; i < 5; i++) {
+    var r = await req('Opponents', {
+      num_opponents: Math.max(places.length, 1), single_make: false,
+      class_filter: [true, true, true, true, true, true, true, true, true],
+      aggressivness_category: want.aggressiveness || 'Safe',
+      min_strength: want.min_strength | 0, max_strength: want.max_strength | 0,
+      min_pi: Math.floor(s0.min_evo_pi || 0), max_pi: Math.ceil(s0.max_evo_pi || 1000)
+    });
+    last = String(r.response || '');
+    learn(r.all_ai_models); learn(r.models);
+    if ((r.opponents || []).length > drivers.length) drivers = r.opponents.slice();
+    if ((r.all_opponents || []).length) pool = r.all_opponents;
+    if (good(r) && !short()) break;
+  }
+  var known = Object.keys(cars).length;
+  if (!known) return say({ok: false, error: 'no list of opponents (' + (last || 'no answer') + ')'});
+
+  var used = {}, models = [], missing = [];
+  places.forEach(function(p){
+    var k = p.toLowerCase(), all = cars[k];
+    if (!all) { if (missing.indexOf(p) < 0) missing.push(p); return; }
+    var n = used[k] = (used[k] || 0) + 1;
+    models.push(JSON.parse(JSON.stringify(all[(n - 1) % all.length])));
+  });
+  if (!models.length) return say({ok: false, error: 'the AI cannot drive any of these cars', missing: missing, known: known});
+
+  var ids = {};
+  drivers.forEach(function(d){ ids[d.int_id] = true; });
+  /* (of the skill asked for; with too few of those, any) */
+  for (var j = 0; j < pool.length * 2 && drivers.length < models.length; j++) {
+    var d = pool[j % pool.length], st = Math.round((d.overall_strength || 0) * 100);
+    if (ids[d.int_id] || (j < pool.length && (st < want.min_strength || st > want.max_strength))) continue;
+    ids[d.int_id] = true;
+    drivers.push(d);
+  }
+  if (drivers.length < models.length)
+    return say({ok: false, error: 'only ' + drivers.length + ' drivers for ' + models.length + ' cars'});
+  s0.grid_type = 'GameModeSelectionGridType_CUSTOM';
+  s0.single_make = false;
+  s0.models = models;
+  s0.opponents = drivers.slice(0, models.length);
+  s0.num_opponents = models.length;
+  try { await GAMEMODESELECTION.save(cur.mode, sessions); }
+  catch (e) { return say({ok: false, error: 'not saved: ' + String(e && (e.message || e.response) || e)}); }
+
+  /* what the game says it has now, not what it was told */
+  var has = [];
+  try {
+    var back = await GAMEMODESELECTION.getGameModeParameters();
+    has = ((back.sessions || [])[0] || {}).models || [];
+  } catch (e) {}
+  var same = has.length === models.length && has.every(function(m, n){ return m.name === models[n].name; });
+  return say({ok: same, error: same ? '' : 'it has ' + has.length + ' of ' + models.length + ' cars', cars: models.length,
+              cut: cut, missing: missing, known: known, names: models.map(function(m){ return m.name; })});
+})
+"###;
