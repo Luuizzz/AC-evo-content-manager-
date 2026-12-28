@@ -622,7 +622,8 @@ pub const GRID: &str = r###"
   var sessions = (cur && cur.sessions) || [];
   var s0 = sessions[0];
   if (!s0) return say({ok: false, error: 'no session'});
-  var places = want.places.slice();
+  var auto = want.similar | 0, places = (want.places || []).slice();
+  for (var a = 0; a < auto; a++) places.push('');
   var most = s0.track_item && s0.track_item.max_drivers > 1 ? s0.track_item.max_drivers - 1 : 0;
   var cut = most && places.length > most ? places.length - most : 0;
   if (cut) places = places.slice(0, most);
@@ -641,6 +642,7 @@ pub const GRID: &str = r###"
   }
   function short(){
     var need = {};
+    if (auto) return false;
     places.forEach(function(p){ var k = p.toLowerCase(); need[k] = (need[k] || 0) + 1; });
     return Object.keys(need).some(function(k){ return (cars[k] || []).length < Math.min(need[k], 4); });
   }
@@ -660,6 +662,24 @@ pub const GRID: &str = r###"
   }
   var known = Object.keys(cars).length;
   if (!known) return say({ok: false, error: 'no list of opponents (' + (last || 'no answer') + ')'});
+
+  /* cars about as fast as the player's. ⚠ Never left to the game (grid AUTO):
+     it looks for cars of the same class within a narrow range, and with none
+     there it divides by their number, zero, and closes. */
+  if (auto) {
+    var mine = Number(s0.player_pi) || 0;
+    var pool0 = Object.keys(cars).filter(function(k){ return cars[k][0].is_ai_drivable !== false; }).map(function(k){
+      var pi = Number(cars[k][0].performance_indicator) || 0;
+      return {name: cars[k][0].name, off: mine && pi ? Math.abs(pi - mine) : 1000};
+    });
+    function mix(l){ for (var x = l.length - 1; x > 0; x--) { var y = Math.floor(Math.random() * (x + 1)), z = l[x]; l[x] = l[y]; l[y] = z; } return l; }
+    mix(pool0).sort(function(x, y){ return x.off - y.off; });
+    var range = ((Number(s0.max_evo_pi) || 43) - (Number(s0.min_evo_pi) || 7)) / 10;
+    var near = pool0.filter(function(c, n){ return n < 6 || c.off <= range; });
+    if (!near.length) return say({ok: false, error: 'the AI cannot drive any of these cars', known: known});
+    mix(near);
+    places = places.map(function(p, n){ return near[n % near.length].name; });
+  }
 
   var used = {}, models = [], missing = [];
   places.forEach(function(p){

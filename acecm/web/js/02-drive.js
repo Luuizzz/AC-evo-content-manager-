@@ -1289,7 +1289,7 @@ async function driveScreen(online) {
       extras.append(
         mkf(tt('Opponents\' cars'), (() => {
           const c = el('select');
-          [['same', tt('Same car as you')], ['auto', tt('The game chooses')], ['custom', tt('Your own grid')]].forEach(([v, lab]) => {
+          [['same', tt('Same car as you')], ['auto', tt('Of a similar level')], ['custom', tt('Your own grid')]].forEach(([v, lab]) => {
             const o = el('option', null, lab);
             o.value = v;
             if (sel.grid_mode === v) o.selected = true;

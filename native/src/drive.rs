@@ -384,6 +384,33 @@ fn own_grid(pick: &Map<String, Value>) -> Option<Vec<String>> {
     (grid_mode(pick) == "custom" && AI_MODES.contains(&mode_short(pick).as_str())).then(|| grid_places(&clean_grid(pick.get("grid"))))
 }
 
+enum GridWant {
+    Cars(Vec<String>),
+    /// this many cars about as fast as the player's
+    Similar(i64),
+}
+
+/// The opponents of a mode that has them. ⚠ Always chosen before the start:
+/// left to the game, a race closes it when it finds no car of the player's
+/// class and level (a division by zero, 0.10.2).
+fn grid_wanted(pick: &Map<String, Value>) -> Option<GridWant> {
+    if !AI_MODES.contains(&mode_short(pick).as_str()) {
+        return None;
+    }
+    let n = pint(pick, "num_opponents", 1, MAX_OPPONENTS, 10);
+    match grid_mode(pick) {
+        "custom" => own_grid(pick).map(GridWant::Cars),
+        "same" => {
+            let id = s_or(get(pick, "car"));
+            let cars = content::cars();
+            let model = cars["cars"].as_array().into_iter().flatten().find(|c| c["id"] == id.as_str())
+                .and_then(|c| c["model"].as_str()).filter(|m| !m.is_empty())?.to_string();
+            Some(GridWant::Cars(vec![model; n as usize]))
+        }
+        _ => Some(GridWant::Similar(n)),
+    }
+}
+
 /// num_opponents / skill live on session 0; a race weekend keeps practice /
 /// quali / warmup / race as sessions 0-3.
 fn apply_mode_fields(obj: &mut DynamicMessage, pick: &Map<String, Value>, mode: &str) {
@@ -2281,15 +2308,18 @@ fn boot_took(what: &str) {
 /// Set car / conditions once, open SP once, press Start once.
 /// Tell the game who starts where. ⚠ An answer of the page that says no is not
 /// passed over: the race would start with other cars than the ones chosen.
-fn place_grid(pick: &Map<String, Value>, mut places: Vec<String>) -> Result<Result<(), String>, Cancelled> {
-    if places.is_empty() {
-        return Ok(Err("your grid has no cars".into()));
+fn place_grid(pick: &Map<String, Value>, want: GridWant) -> Result<Result<(), String>, Cancelled> {
+    let (mut places, mut similar) = (vec![], 0);
+    match want {
+        GridWant::Cars(p) if p.is_empty() => return Ok(Err("your grid has no cars".into())),
+        GridWant::Cars(p) => places = p,
+        GridWant::Similar(n) => similar = n,
     }
-    if truthy(pick.get("grid_shuffle")) {
+    if grid_mode(pick) == "custom" && truthy(pick.get("grid_shuffle")) {
         use rand::seq::SliceRandom;
         places.shuffle(&mut rand::thread_rng());
     }
-    let want = json!({"places": places, "min_strength": pint(pick, "skill_min", SKILL_MIN, SKILL_MAX, 80),
+    let want = json!({"places": places, "similar": similar, "min_strength": pint(pick, "skill_min", SKILL_MIN, SKILL_MAX, 80),
         "max_strength": pint(pick, "skill_max", SKILL_MIN, SKILL_MAX, 95), "aggressiveness": aggro(pick)});
     let got = match when_ready(|| gameui::set_grid(&want))? {
         Ok(v) => serde_json::from_str::<Value>(&val_str(&v)).unwrap_or_else(|_| json!({"error": val_str(&v)})),
@@ -2405,9 +2435,9 @@ fn enter_and_start(pick: &Map<String, Value>) -> Result<Value, Cancelled> {
             return Ok(json!({"ok": false, "error": format!("the game lost the track ({track_now}, now {still:?}), so Start was not pressed. Press Drive again.")}));
         }
     }
-    if let Some(places) = own_grid(pick) {
-        set(json!({"phase": "setting_conditions", "hint": "setting your grid"}));
-        if let Err(e) = place_grid(pick, places)? {
+    if let Some(want) = grid_wanted(pick) {
+        set(json!({"phase": "setting_conditions", "hint": if grid_mode(pick) == "custom" { "setting your grid" } else { "choosing the opponents" }}));
+        if let Err(e) = place_grid(pick, want)? {
             return Ok(json!({"ok": false, "error": e}));
         }
     }
