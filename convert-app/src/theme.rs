@@ -32,6 +32,9 @@ pub mod icon {
     pub const RETRY: &str = "\u{e148}";
     pub const CONVERT: &str = "\u{e146}";
     pub const STOP: &str = "\u{e167}";
+    pub const PLAY: &str = "\u{e13c}";
+    pub const PAUSE: &str = "\u{e12e}";
+    pub const SHIELD: &str = "\u{e1ff}";
     pub const MINIMIZE: &str = "\u{e11c}";
     pub const MAXIMIZE: &str = "\u{e167}";
     pub const CLOSE: &str = "\u{e1b2}";

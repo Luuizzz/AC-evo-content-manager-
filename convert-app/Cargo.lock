@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "ac-a-evo"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aceconv",
  "anyhow",
@@ -16,6 +16,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "sha2",
  "windows-sys 0.61.2",
  "winresource",
 ]

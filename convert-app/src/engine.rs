@@ -5,21 +5,28 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
+
 use crate::install::{self, now, room};
+use crate::rescue;
 use crate::runner::{Control, Runner, lock};
-use crate::store::{self, History, Past};
+use crate::store::{self, History, Past, Pending};
 use crate::system::{self, Places};
 
 /// Lo que un coche puede llegar a ocupar mientras se convierte.
 const NEEDED: u64 = 1 << 30;
 /// Cada cuánto se mira si ya cerraron el juego.
 const LOOK: Duration = Duration::from_secs(3);
+/// La copia de un coche con el interior retocado, dentro de la carpeta de trabajo.
+const COPY: &str = "rescate";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     Waiting,
     /// La primera vez: el coche base y la plantilla de sonido salen del juego de cada uno.
     Preparing,
+    /// Preparando la copia con el interior retocado.
+    Rescuing,
     Converting,
     Checking,
     Installing,
@@ -32,7 +39,7 @@ pub enum State {
 
 impl State {
     pub fn running(self) -> bool {
-        matches!(self, Self::Preparing | Self::Converting | Self::Checking | Self::Installing)
+        matches!(self, Self::Preparing | Self::Rescuing | Self::Converting | Self::Checking | Self::Installing)
     }
 
     pub fn ended(self) -> bool {
@@ -41,12 +48,15 @@ impl State {
 }
 
 /// Lo que se pide convertir.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Want {
     pub folder: String,
     pub name: String,
     pub dir: PathBuf,
     pub id: String,
+    /// Piezas del modelo que hay que llevar al interior antes de convertir.
+    pub rescue: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -62,7 +72,26 @@ pub struct Item {
     pub warnings: Vec<String>,
     /// Triángulos del interior. `Some(0)`: salió sin él.
     pub interior: Option<u64>,
+    pub seal: String,
     pub log: Arc<Mutex<Vec<String>>>,
+}
+
+impl Item {
+    fn new(n: u64, want: Want, guess: f64) -> Self {
+        Self {
+            n,
+            want,
+            state: State::Waiting,
+            started: None,
+            secs: 0.0,
+            guess,
+            error: String::new(),
+            warnings: Vec::new(),
+            interior: None,
+            seal: String::new(),
+            log: Arc::default(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -76,6 +105,8 @@ struct Queue {
     upscale: bool,
     /// Sube con cada coche que entra al juego, para releer la lista.
     changes: u64,
+    /// No empieza otra conversión. La que está en marcha termina.
+    paused: bool,
     closing: bool,
 }
 
@@ -90,6 +121,7 @@ struct Shared {
 pub struct Snapshot {
     pub items: Vec<Item>,
     pub changes: u64,
+    pub paused: bool,
 }
 
 pub struct Engine {
@@ -99,7 +131,8 @@ pub struct Engine {
 
 impl Engine {
     pub fn spawn(data: &Path, wake: impl Fn() + Send + Sync + 'static) -> Self {
-        let queue = Queue { next: 1, history: store::history(data), ..Queue::default() };
+        let mut queue = Queue { next: 1, history: store::history(data), ..Queue::default() };
+        queue.resume(store::queue(data), &data.join("trabajo"));
         let shared =
             Arc::new(Shared { queue: Mutex::new(queue), news: Condvar::new(), data: data.to_owned(), wake: Box::new(wake) });
         let own = shared.clone();
@@ -115,11 +148,26 @@ impl Engine {
 
     pub fn snapshot(&self) -> Snapshot {
         let queue = lock(&self.shared.queue);
-        Snapshot { items: queue.items.clone(), changes: queue.changes }
+        Snapshot { items: queue.items.clone(), changes: queue.changes, paused: queue.paused }
     }
 
     pub fn past(&self, folder: &str) -> Option<Past> {
         lock(&self.shared.queue).history.get(folder).cloned()
+    }
+
+    /// Cambia lo que se sabe de un coche cuando no lo cambia una conversión.
+    pub fn record(&self, folder: &str, past: Option<Past>) {
+        let mut queue = lock(&self.shared.queue);
+        match past {
+            Some(past) => drop(queue.history.insert(folder.to_owned(), past)),
+            None => drop(queue.history.remove(folder)),
+        }
+        let _ = store::save_history(&self.shared.data, &queue.history);
+    }
+
+    pub fn pause(&self, paused: bool) {
+        lock(&self.shared.queue).paused = paused;
+        self.shared.news.notify_all();
     }
 
     /// Pone coches al final. Devuelve cuántos entraron: los que ya estaban no se repiten.
@@ -134,20 +182,13 @@ impl Engine {
             let guess = queue.guess(&want.folder);
             let n = queue.next;
             queue.next += 1;
-            queue.items.push(Item {
-                n,
-                want,
-                state: State::Waiting,
-                started: None,
-                secs: 0.0,
-                guess,
-                error: String::new(),
-                warnings: Vec::new(),
-                interior: None,
-                log: Arc::default(),
-            });
+            queue.items.push(Item::new(n, want, guess));
             added += 1;
         }
+        if added > 0 {
+            queue.paused = false;
+        }
+        queue.save(&self.shared.data);
         self.shared.news.notify_all();
         added
     }
@@ -155,6 +196,11 @@ impl Engine {
     pub fn retry(&self, n: u64) {
         let want = lock(&self.shared.queue).items.iter().find(|i| i.n == n && i.state.ended()).map(|i| i.want.clone());
         self.add(want.into_iter().collect());
+    }
+
+    pub fn retry_failed(&self) {
+        let failed = lock(&self.shared.queue).items.iter().filter(|i| i.state == State::Failed).map(|i| i.want.clone()).collect();
+        self.add(failed);
     }
 
     /// Quita uno de la lista. Si está en marcha, lo para.
@@ -169,6 +215,7 @@ impl Engine {
                     discard(&runner.places.work, &item.want.id);
                 }
                 queue.items.retain(|i| i.n != n);
+                queue.save(&self.shared.data);
             }
         }
     }
@@ -179,17 +226,27 @@ impl Engine {
 
     pub fn stop_all(&self) {
         let mut queue = lock(&self.shared.queue);
-        queue.items.retain(|i| i.state != State::Waiting);
+        if let Some(runner) = &queue.runner {
+            queue.items.iter().filter(|i| i.state == State::Built).for_each(|i| discard(&runner.places.work, &i.want.id));
+        }
+        queue.items.retain(|i| !matches!(i.state, State::Waiting | State::Built));
         if let Some((_, control)) = &queue.current {
             control.stop();
         }
+        queue.save(&self.shared.data);
     }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        self.stop_all();
-        lock(&self.shared.queue).closing = true;
+        {
+            // Lo que falta ya está guardado, incluido el que se corta ahora.
+            let mut queue = lock(&self.shared.queue);
+            queue.closing = true;
+            if let Some((_, control)) = &queue.current {
+                control.stop();
+            }
+        }
         self.shared.news.notify_all();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -198,6 +255,34 @@ impl Drop for Engine {
 }
 
 impl Queue {
+    /// Guarda lo que falta por hacer. Si no se puede, la cola sigue igual mientras la app esté abierta.
+    fn save(&self, data: &Path) {
+        let pending = |i: &Item| Pending { want: i.want.clone(), built: i.state == State::Built, secs: i.secs, interior: i.interior };
+        let left: Vec<Pending> = self.items.iter().filter(|i| !i.state.ended()).map(pending).collect();
+        let _ = store::save_queue(data, &left);
+    }
+
+    /// Recupera la cola de la última vez, en pausa, y tira los paquetes que ya no son de nadie.
+    fn resume(&mut self, pending: Vec<Pending>, work: &Path) {
+        for p in pending.into_iter().filter(|p| !p.want.id.is_empty()) {
+            let mut item = Item::new(self.next, p.want, 0.0);
+            item.guess = self.guess(&item.want.folder);
+            if p.built && ["kspkg", "json"].iter().all(|x| work.join(format!("{}.{x}", item.want.id)).is_file()) {
+                (item.state, item.secs, item.interior) = (State::Built, p.secs, p.interior);
+            }
+            self.next += 1;
+            self.items.push(item);
+        }
+        self.paused = self.items.iter().any(|i| i.state == State::Waiting);
+        for path in fs::read_dir(work).into_iter().flatten().flatten().map(|e| e.path()) {
+            let id = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let ours = path.extension().is_some_and(|x| x == "kspkg");
+            if ours && !self.items.iter().any(|i| i.state == State::Built && i.want.id == id) {
+                discard(work, &id);
+            }
+        }
+    }
+
     fn guess(&self, folder: &str) -> f64 {
         let good = |p: &&Past| p.ok && p.secs > 0.0;
         if let Some(past) = self.history.get(folder).filter(good) {
@@ -247,6 +332,7 @@ fn next(shared: &Shared) -> Option<(Task, Runner, Arc<Control>)> {
             let built = queue.items.iter().find(|i| i.state == State::Built).cloned();
             let task = match built.filter(|_| !system::game_running()) {
                 Some(item) => Some(Task::Install(Box::new(item))),
+                None if queue.paused => None,
                 None => {
                     let upscale = queue.upscale;
                     queue.items.iter().find(|i| i.state == State::Waiting).cloned().map(|i| Task::Convert(Box::new(i), upscale))
@@ -286,8 +372,27 @@ fn finish(shared: &Shared, n: u64, result: Result<State, String>, stopped: bool)
         }
     }
     let item = item.clone();
+    // El que se corta por cerrar la app sigue pendiente; el que terminó, no.
+    if !(queue.closing && item.state == State::Stopped) {
+        queue.save(&shared.data);
+    }
     if matches!(item.state, State::Done | State::Failed) {
-        let past = Past { id: item.want.id, at: now(), ok: item.state == State::Done, secs: item.secs, interior: item.interior };
+        let past = if item.state == State::Done {
+            Past {
+                id: item.want.id,
+                at: now(),
+                ok: true,
+                secs: item.secs,
+                interior: item.interior,
+                seal: item.seal,
+                rescue: item.want.rescue,
+                error: String::new(),
+            }
+        } else {
+            // El que falla no quita del juego la conversión anterior: se sigue sabiendo cómo era.
+            let before = queue.history.remove(&item.want.folder).unwrap_or_default();
+            Past { id: item.want.id, error: item.error, ..before }
+        };
         queue.history.insert(item.want.folder, past);
         let _ = store::save_history(&shared.data, &queue.history);
         queue.changes += 1;
@@ -298,6 +403,7 @@ fn finish(shared: &Shared, n: u64, result: Result<State, String>, stopped: bool)
 
 /// Paquetes a medias de una conversión parada, y los donantes que no llegó a terminar.
 fn sweep(work: &Path) {
+    let _ = fs::remove_dir_all(work.join(COPY));
     let list = |d: &Path| fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
     let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
     for path in list(work).into_iter().filter(|p| name(p).ends_with(".kspkg.part")) {
@@ -357,7 +463,22 @@ fn convert(shared: &Shared, runner: &Runner, item: &Item, upscale: bool, control
     };
     let id = item.want.id.as_str();
     let text = |p: &Path| p.to_string_lossy().into_owned();
-    let (source, out, game) = (text(&item.want.dir), text(work), text(content));
+    let (out, game) = (text(work), text(content));
+    let source = if item.want.rescue.is_empty() {
+        text(&item.want.dir)
+    } else {
+        shared.edit(n, |i| i.state = State::Rescuing);
+        let root = work.join(COPY);
+        let (dir, to) = (text(&item.want.dir), text(&root));
+        let args: Vec<&str> = ["rescue", &dir, &to].into_iter().chain(item.want.rescue.iter().map(String::as_str)).collect();
+        let code = runner.run(&args, work, control, &hear);
+        if control.stopped() || !matches!(code, Ok(0)) {
+            sweep(work);
+            return Err(why(code.unwrap_or(-1), &lock(&item.log)));
+        }
+        shared.edit(n, |i| i.state = State::Converting);
+        text(&rescue::copy_of(&root, &item.want.dir))
+    };
     let args = ["car", &source, &out, "--id", id, "--content", &game, "--upscale", if upscale { "on" } else { "off" }];
     let code = runner.run(&args, work, control, &hear);
     let secs = start.elapsed().as_secs_f64();
@@ -388,6 +509,7 @@ fn convert(shared: &Shared, runner: &Runner, item: &Item, upscale: bool, control
             lock(&item.log).extend(report.lines().map(|l| format!("  {l}")));
         }
     }
+    let _ = fs::remove_dir_all(work.join(COPY));
     let code = runner.run(&["check-car", &text(&package), &game], work, control, &hear);
     if control.stopped() {
         return fail(String::new());
@@ -403,9 +525,20 @@ fn convert(shared: &Shared, runner: &Runner, item: &Item, upscale: bool, control
 }
 
 fn put(shared: &Shared, runner: &Runner, item: &Item) -> Result<State, String> {
-    let warnings = install::install(runner, &item.want.id)?;
-    shared.edit(item.n, |i| i.warnings = warnings);
-    Ok(State::Done)
+    let Want { id, folder, .. } = &item.want;
+    let past = lock(&shared.queue).history.get(folder).filter(|p| p.ok).cloned();
+    match install::install(runner, id, folder, past) {
+        Ok(done) => {
+            shared.edit(item.n, |i| (i.warnings, i.seal) = (done.warnings, done.seal));
+            Ok(State::Done)
+        }
+        // Lo abrieron justo ahora: se espera a que lo cierren.
+        Err(_) if system::game_running() => Ok(State::Built),
+        Err(e) => {
+            discard(&runner.places.work, id);
+            Err(e)
+        }
+    }
 }
 
 #[cfg(test)]

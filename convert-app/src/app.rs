@@ -3,10 +3,12 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
 
 use ac_a_evo::engine::{Engine, Item, Snapshot, State, Want};
-use ac_a_evo::install::{self, Owner};
-use ac_a_evo::library::{self, Car};
+use ac_a_evo::install::{self, Health, Owner};
+use ac_a_evo::interior::{Kind, Plan};
+use ac_a_evo::library::{self, Car, Library};
+use ac_a_evo::report;
 use ac_a_evo::runner::Runner;
-use ac_a_evo::store::{self, Settings};
+use ac_a_evo::store::{self, Past, Settings};
 use ac_a_evo::system::{self, Places};
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Color32, Context, FontId, Frame, Layout, Margin, Modal, Rect, RichText, ScrollArea, Sense,
@@ -37,12 +39,35 @@ enum Dialog {
     /// Coches cuyo identificador ya usa otro mod, y todo lo que se iba a añadir.
     Replace(Vec<String>, Vec<Want>),
     Remove(Box<Car>),
+    Restore(Box<Car>),
+    /// Lo que se encontró del interior y las piezas marcadas para rescatarlo.
+    Interior { car: Box<Car>, plan: Plan, chosen: HashSet<String> },
     /// Cerrar con coches por convertir.
     Quit(usize),
     Text { title: String, text: String },
 }
 
-type Scan = Result<Vec<Car>, String>;
+type Scan = Result<Library, String>;
+
+/// Lo que cuenta un trabajo de fondo al terminar.
+enum News {
+    Say(String, Color32),
+    Show(Dialog),
+}
+
+/// Trabajo de fondo sobre un coche, o sobre todos si no hay carpeta.
+struct Job {
+    folder: Option<String>,
+    /// Toca archivos del juego: al cerrar se espera a que termine.
+    writes: bool,
+    news: Receiver<Outcome>,
+}
+
+struct Outcome {
+    news: News,
+    /// Cambio en el historial: la carpeta del coche y lo que se sabe ahora de él.
+    record: Option<(String, Option<Past>)>,
+}
 
 pub struct Window {
     data: PathBuf,
@@ -52,9 +77,12 @@ pub struct Window {
     snap: Snapshot,
     pictures: Pictures,
     page: Page,
-    cars: Scan,
+    cars: Result<Vec<Car>, String>,
+    hidden: Vec<PathBuf>,
     scan: Option<Receiver<Scan>>,
-    report: Option<(String, Receiver<String>)>,
+    job: Option<Job>,
+    /// Un diálogo que espera a que se cierre el que está abierto.
+    later: Option<Dialog>,
     /// Los cambios de la cola que ya se reflejan en la lista.
     seen: u64,
     filter: usize,
@@ -101,7 +129,7 @@ fn elapsed(item: &Item) -> f64 {
 /// El conversor no dice por dónde va: es una estimación por tiempo, y nunca llega al final sola.
 fn progress(item: &Item) -> f32 {
     match item.state {
-        State::Converting | State::Preparing => (elapsed(item) / item.guess.max(1.0)).min(0.94) as f32,
+        State::Converting | State::Preparing | State::Rescuing => (elapsed(item) / item.guess.max(1.0)).min(0.94) as f32,
         State::Checking | State::Installing => 0.97,
         _ => 0.0,
     }
@@ -111,16 +139,49 @@ fn status(item: &Item) -> (String, Color32) {
     match item.state {
         State::Waiting => ("En espera".into(), TEXT_3),
         State::Preparing => ("Preparando desde tu juego, solo la primera vez".into(), TEXT_2),
+        State::Rescuing => ("Rescatando el interior en una copia".into(), TEXT_2),
         State::Converting => (format!("Convirtiendo · {}", time(elapsed(item))), TEXT_2),
         State::Checking => ("Comprobando".into(), TEXT_2),
         State::Installing => ("Instalando".into(), TEXT_2),
         State::Built => ("Listo. Se instala cuando cierres el juego".into(), WARN),
         State::Done if item.interior == Some(0) => ("En el juego, pero SIN interior".into(), WARN),
         State::Done if !item.warnings.is_empty() => (item.warnings.join(". "), WARN),
+        State::Done if !item.want.rescue.is_empty() => ("En el juego con el interior rescatado. Míralo en EVO".into(), OK),
         State::Done => (format!("En el juego · {}", time(item.secs)), OK),
         State::Failed => (item.error.clone(), DANGER),
         State::Stopped => ("Parado".into(), TEXT_3),
     }
+}
+
+fn health(places: &Places, cars: &[(Car, Option<Past>)]) -> Dialog {
+    let (mut intact, mut bad, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
+    for (car, past) in cars {
+        match install::check(places, &car.id, past.as_ref()) {
+            Health::Intact(seal) => intact.push(format!("{}\n    {seal}", car.name)),
+            Health::Changed(seal) => bad.push(format!(
+                "{}\n    ahora {seal}\n    antes {}",
+                car.name,
+                past.as_ref().map_or("", |p| p.seal.as_str())
+            )),
+            Health::Unknown(seal) => unknown.push(format!("{}\n    {seal}", car.name)),
+            Health::Unreadable(e) => bad.push(format!("{}\n    {e}", car.name)),
+        }
+    }
+    let title = match (bad.len(), intact.len()) {
+        (0, 0) => "Sin huella con la que comparar".to_owned(),
+        (0, n) => format!("{}, sin cambios", plural(n, "mod", "mods")),
+        (n, _) => plural(n, "mod cambió o no se puede leer", "mods cambiaron o no se pueden leer"),
+    };
+    let part = |title: &str, list: Vec<String>| if list.is_empty() { None } else { Some(format!("{title}\n{}", list.join("\n"))) };
+    let text: Vec<String> = [
+        part("CAMBIADOS O ILEGIBLES", bad),
+        part("IGUAL QUE AL INSTALARLOS", intact),
+        part("SIN HUELLA GUARDADA: los instaló una versión anterior o ACECM. Al convertirlos otra vez se guarda", unknown),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    Dialog::Text { title, text: text.join("\n\n") }
 }
 
 impl Window {
@@ -138,8 +199,10 @@ impl Window {
             pictures: Pictures::new(&cc.egui_ctx),
             page: Page::Cars,
             cars: Ok(Vec::new()),
+            hidden: Vec::new(),
             scan: None,
-            report: None,
+            job: None,
+            later: None,
             seen: 0,
             filter: 0,
             search: String::new(),
@@ -148,6 +211,7 @@ impl Window {
             quitting: false,
             toasts: Vec::new(),
         };
+        install::recover(&window.places);
         window.reload(&cc.egui_ctx);
         window
     }
@@ -212,10 +276,90 @@ impl Window {
         self.item(folder).is_some_and(|i| !i.state.ended())
     }
 
+    /// En la cola o con un trabajo de fondo: sus archivos están en uso.
+    fn busy(&self, folder: &str) -> bool {
+        self.queued(folder) || self.job.as_ref().is_some_and(|j| j.folder.as_deref() == Some(folder))
+    }
+
+    /// Hace algo lento con un coche sin parar la ventana. De uno en uno.
+    fn start(&mut self, ctx: &Context, folder: Option<String>, writes: bool, work: impl FnOnce() -> Outcome + Send + 'static) {
+        let (send, news) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(work());
+            ctx.request_repaint();
+        });
+        self.job = Some(Job { folder, writes, news });
+    }
+
+    /// Mira de cerca el interior de un coche.
+    fn study(&mut self, ctx: &Context, car: &Car) {
+        let (runner, car) = (self.runner(), car.clone());
+        let before = self.engine.past(&car.folder).unwrap_or_default().rescue;
+        self.start(ctx, Some(car.folder.clone()), false, move || {
+            let news = match runner.ask(&["interior-plan", &car.dir.to_string_lossy()]) {
+                Ok((0, text, _)) => match serde_json::from_str::<Plan>(&text) {
+                    Ok(plan) => {
+                        // Si ya se rescató, se parte de las piezas de entonces.
+                        let again = !before.is_empty() && before.iter().all(|k| plan.pieces.iter().any(|p| p.key == *k));
+                        let chosen =
+                            if again { before.into_iter().collect() } else { plan.suggested().map(|p| p.key.clone()).collect() };
+                        News::Show(Dialog::Interior { car: Box::new(car), plan, chosen })
+                    }
+                    Err(e) => News::Say(format!("No entendí la revisión del interior: {e}"), DANGER),
+                },
+                Ok((.., error)) => News::Say(error.trim().trim_start_matches("error: ").to_owned(), DANGER),
+                Err(e) => News::Say(e.to_string(), DANGER),
+            };
+            Outcome { news, record: None }
+        });
+    }
+
+    /// Compara los mods con la huella que se guardó al instalarlos.
+    fn check(&mut self, ctx: &Context, cars: Vec<Car>) {
+        let folder = if let [only] = cars.as_slice() { Some(only.folder.clone()) } else { None };
+        let work: Vec<(Car, Option<Past>)> = cars.into_iter().map(|c| (c.clone(), self.engine.past(&c.folder))).collect();
+        let places = self.places.clone();
+        self.toast(ctx, "Comprobando…", ACCENT);
+        self.start(ctx, folder, false, move || Outcome { news: News::Show(health(&places, &work)), record: None });
+    }
+
+    fn restore(&mut self, ctx: &Context, car: &Car) {
+        let (runner, car, past) = (self.runner(), car.clone(), self.engine.past(&car.folder).filter(|p| p.ok));
+        self.start(ctx, Some(car.folder.clone()), true, move || match install::restore(&runner, &car.id, &car.folder, past) {
+            Ok(past) => {
+                Outcome { news: News::Say(format!("{}: vuelve la versión anterior", car.name), OK), record: Some((car.folder, past)) }
+            }
+            Err(e) => Outcome { news: News::Say(e, DANGER), record: None },
+        });
+    }
+
+    fn remove(&mut self, ctx: &Context, car: &Car) {
+        let (places, car, past) = (self.places.clone(), car.clone(), self.engine.past(&car.folder).filter(|p| p.ok));
+        self.start(ctx, Some(car.folder.clone()), true, move || {
+            let news = match install::remove(&places, &car.id, &car.folder, past) {
+                Ok(()) => News::Say(format!("{} ya no está en EVO", car.name), OK),
+                Err(e) => News::Say(e, DANGER),
+            };
+            Outcome { news, record: None }
+        });
+    }
+
     fn enqueue(&mut self, ctx: &Context, folders: &HashSet<String>) {
-        let cars: Vec<Car> = self.cars.iter().flatten().filter(|c| folders.contains(&c.folder)).cloned().collect();
+        let cars: Vec<Car> =
+            self.cars.iter().flatten().filter(|c| folders.contains(&c.folder) && !self.busy(&c.folder)).cloned().collect();
+        self.ask(ctx, cars, Vec::new());
+    }
+
+    /// Manda coches a la cola. Antes pregunta si alguno pisa el mod de otra persona.
+    fn ask(&mut self, ctx: &Context, cars: Vec<Car>, rescue: Vec<String>) {
         let others: Vec<String> = cars.iter().filter(|c| c.owner == Owner::Other).map(|c| c.name.clone()).collect();
-        let want = |c: Car| Want { folder: c.folder, name: c.name, dir: c.dir, id: c.id };
+        // Reconvertir uno rescatado no debe quitarle el interior.
+        let pieces = |c: &Car| match self.engine.past(&c.folder) {
+            Some(past) if rescue.is_empty() && c.owner == Owner::Same => past.rescue,
+            _ => rescue.clone(),
+        };
+        let want = |c: Car| Want { rescue: pieces(&c), folder: c.folder, name: c.name, dir: c.dir, id: c.id };
         let wanted: Vec<Want> = cars.into_iter().map(want).collect();
         if others.is_empty() {
             self.send(ctx, wanted);
@@ -296,6 +440,7 @@ impl Window {
             .filter(|c| match self.filter {
                 1 => c.owner != Owner::Same,
                 2 => c.owner == Owner::Same,
+                3 => self.troubled(c),
                 _ => true,
             })
             .filter(|c| words.split_whitespace().all(|w| format!("{} {} {}", c.brand, c.name, c.folder).to_lowercase().contains(w)))
@@ -305,9 +450,9 @@ impl Window {
             Some(_) if all.is_empty() => "Buscando tus coches…".to_owned(),
             _ => format!("{} · {in_game} en EVO", plural(all.len(), "coche", "coches")),
         };
-        let free: Vec<&&Car> = shown.iter().filter(|c| !c.locked && !self.queued(&c.folder)).collect();
+        let free: Vec<&&Car> = shown.iter().filter(|c| !c.locked && !self.busy(&c.folder)).collect();
         let whole = !free.is_empty() && free.iter().all(|c| self.picked.contains(&c.folder));
-        let (mut go, mut every, mut add, mut refresh) = (false, false, false, false);
+        let (mut go, mut every, mut add, mut refresh, mut check) = (false, false, false, false, false);
         Self::header(ui, "Coches", &subtitle, |ui| {
             let n = self.picked.len();
             let text = if n == 0 { "Convertir".to_owned() } else { format!("Convertir {n}") };
@@ -316,16 +461,22 @@ impl Window {
             every = text_button_if(ui, icon::CHECK, text, !free.is_empty()).clicked();
         });
         ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(220.0, 32.0), Sense::hover());
+            // El buscador cede sitio a los filtros y a los tres botones cuando se abre la cola.
+            let width = (ui.available_width() - 440.0).clamp(110.0, 220.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
             ui.painter().rect_filled(rect, 10.0, Color32::from_black_alpha(70));
             ui.painter().text(rect.left_center() + vec2(16.0, 0.0), Align2::CENTER_CENTER, icon::SEARCH, theme::icons(13.0), TEXT_3);
             let inner = Rect::from_min_max(rect.min + vec2(28.0, 7.0), rect.max - vec2(8.0, 5.0));
             let hint = RichText::new("Buscar").color(TEXT_3);
             let edit = TextEdit::singleline(&mut self.search).frame(Frame::NONE).hint_text(hint).font(theme::regular(13.0));
             ui.put(inner, edit.desired_width(inner.width()));
-            segmented(ui, "filtro", &["Todos", "Sin convertir", "En EVO"], &mut self.filter);
+            ui.add_space(8.0);
+            segmented(ui, "filtro", &["Todos", "Sin convertir", "En EVO", "Con fallos"], &mut self.filter);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 refresh = icon_button(ui, icon::REFRESH, "Volver a buscar", self.scan.is_none()).clicked();
+                if self.filter == 2 {
+                    check = icon_button(ui, icon::SHIELD, "Comprobar que nadie cambió estos mods", self.job.is_none() && !shown.is_empty()).clicked();
+                }
                 add = icon_button(ui, icon::PLUS, "Añadir una carpeta con coches", true).clicked();
             });
         });
@@ -338,6 +489,10 @@ impl Window {
             self.picked.clear();
         } else if every {
             self.picked.extend(free.iter().map(|c| c.folder.clone()));
+        }
+        if check {
+            let cars = shown.iter().filter(|c| !self.busy(&c.folder)).map(|c| (*c).clone()).collect();
+            self.check(&ctx, cars);
         }
         if refresh {
             self.reload(&ctx);
@@ -368,6 +523,11 @@ impl Window {
         });
     }
 
+    /// Falló la última vez, o está en EVO sin interior.
+    fn troubled(&self, car: &Car) -> bool {
+        self.engine.past(&car.folder).is_some_and(|p| !p.error.is_empty() || (car.owner == Owner::Same && p.interior == Some(0)))
+    }
+
     fn nothing(&mut self, ui: &mut Ui, empty: bool) {
         if self.scan.is_some() {
             return;
@@ -388,7 +548,7 @@ impl Window {
 
     fn car(&mut self, ui: &mut Ui, car: &Car, size: egui::Vec2) {
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-        let queued = self.queued(&car.folder);
+        let queued = self.busy(&car.folder);
         let picked = self.picked.contains(&car.folder);
         let hover = ui.ctx().animate_bool_with_time(response.id, response.hovered() && !car.locked, 0.14);
         let paint = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
@@ -422,12 +582,13 @@ impl Window {
         text(9.0, &car.name, theme::medium(13.0), alpha(TEXT, faint.max(0.5)));
         let detail: Vec<&str> = [car.brand.as_str(), car.detail.as_str()].into_iter().filter(|t| !t.is_empty()).collect();
         text(29.0, &detail.join(" · "), theme::regular(11.5), TEXT_3);
-        let bare = self.engine.past(&car.folder).is_some_and(|p| p.interior == Some(0));
+        let past = self.engine.past(&car.folder).unwrap_or_default();
+        let bare = past.interior == Some(0);
         let tag = match self.item(&car.folder).map(|i| i.state) {
             _ if car.locked => Some((icon::LOCK, "Protegido", TEXT_2)),
             Some(s) if s.running() => Some((icon::CONVERT, "Convirtiendo", TEXT)),
             Some(s) if !s.ended() => Some((icon::CHECK, "En la cola", TEXT)),
-            Some(State::Failed) => Some((icon::ALERT, "Falló", DANGER)),
+            _ if !past.error.is_empty() => Some((icon::ALERT, "Falló", DANGER)),
             _ if car.owner == Owner::Same && bare => Some((icon::SEAT, "Sin interior", WARN)),
             _ if car.owner == Owner::Same => Some((icon::CHECK, "En EVO", OK)),
             _ => None,
@@ -453,29 +614,29 @@ impl Window {
         response.context_menu(|ui| self.menu(ui, car));
         if car.locked {
             response.on_hover_text("Lo cifró su autor y el conversor no puede abrirlo. Hace falta una copia sin proteger");
+        } else if !past.error.is_empty() {
+            response.on_hover_text(past.error);
         }
     }
 
     fn menu(&mut self, ui: &mut Ui, car: &Car) {
         ui.set_min_width(190.0);
-        if !car.locked && ui.button("Revisar su interior").clicked() {
-            let (send, receive) = channel();
-            let (runner, dir, ctx) = (self.runner(), car.dir.clone(), ui.ctx().clone());
-            std::thread::spawn(move || {
-                let text = match runner.ask(&["interior", &dir.to_string_lossy()]) {
-                    Ok((0, text, _)) => text,
-                    Ok((_, _, error)) => error,
-                    Err(e) => e.to_string(),
-                };
-                let _ = send.send(text.trim().to_owned());
-                ctx.request_repaint();
-            });
-            self.report = Some((car.name.clone(), receive));
+        let ctx = ui.ctx().clone();
+        let free = self.job.is_none() && !self.queued(&car.folder);
+        let item = |ui: &mut Ui, on: bool, text: &str| ui.add_enabled(on, egui::Button::new(text)).clicked();
+        if !car.locked && item(ui, self.job.is_none(), "Revisar su interior") {
+            self.study(&ctx, car);
         }
         if ui.button("Abrir su carpeta").clicked() {
             system::open_folder(&car.dir);
         }
-        if car.owner == Owner::Same && !self.queued(&car.folder) && ui.button("Quitar de EVO…").clicked() {
+        if car.owner == Owner::Same && item(ui, free, "Comprobar que sigue intacto") {
+            self.check(&ctx, vec![car.clone()]);
+        }
+        if car.kept.is_some() && item(ui, free, "Volver a la versión anterior…") {
+            self.dialog = Some(Dialog::Restore(Box::new(car.clone())));
+        }
+        if car.owner == Owner::Same && item(ui, free, "Quitar de EVO…") {
             self.dialog = Some(Dialog::Remove(Box::new(car.clone())));
         }
     }
@@ -493,6 +654,7 @@ impl Window {
             let text = match (open.len(), bad) {
                 (0, 0) => plural(good, "listo", "listos"),
                 (0, _) => format!("{}, {}", plural(good, "listo", "listos"), plural(bad, "falló", "fallaron")),
+                (n, _) if self.snap.paused => format!("En pausa · {}", if n == 1 { "falta 1".into() } else { format!("faltan {n}") }),
                 (n, _) => format!("{} · unos {}", if n == 1 { "Falta 1".into() } else { format!("Faltan {n}") }, time(left)),
             };
             ui.horizontal(|ui| {
@@ -502,12 +664,29 @@ impl Window {
                     label(ui, text, theme::regular(12.0), TEXT_2);
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
                     if !open.is_empty() {
-                        if text_button(ui, icon::STOP, "Parar todo").clicked() {
+                        if icon_button(ui, icon::STOP, "Parar todo y vaciar la cola", true).clicked() {
                             self.engine.stop_all();
                         }
-                    } else if text_button(ui, icon::CHECK, "Vaciar").clicked() {
+                        if self.snap.paused {
+                            if text_button(ui, icon::PLAY, "Seguir").clicked() {
+                                self.engine.pause(false);
+                            }
+                        } else if icon_button(ui, icon::PAUSE, "Pausar cuando termine el que está en marcha", true).clicked() {
+                            self.engine.pause(true);
+                        }
+                        return;
+                    }
+                    if icon_button(ui, icon::CLOSE, "Vaciar la lista", true).clicked() {
                         self.engine.clear();
+                    }
+                    if icon_button(ui, icon::COPY, "Copiar un informe, sin tu nombre de usuario", true).clicked() {
+                        ui.ctx().copy_text(report::text(&items));
+                        self.toast(&ui.ctx().clone(), "Informe copiado", OK);
+                    }
+                    if bad > 0 && icon_button(ui, icon::RETRY, "Reintentar los que fallaron", true).clicked() {
+                        self.engine.retry_failed();
                     }
                 });
             });
@@ -654,7 +833,7 @@ impl Window {
     }
 
     fn dialogs(&mut self, ctx: &Context) {
-        let Some(dialog) = self.dialog.take() else { return };
+        let Some(mut dialog) = self.dialog.take() else { return };
         let mut keep = true;
         let mut wanted = None;
         let frame = Frame::new().fill(Color32::from_rgb(34, 34, 38)).stroke(Stroke::new(1.0, white(0.08))).corner_radius(16);
@@ -664,13 +843,13 @@ impl Window {
             ui.spacing_mut().item_spacing.y = 10.0;
             let buttons = |ui: &mut Ui, glyph: &str, yes: &str| {
                 ui.add_space(6.0);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), 30.0), Layout::right_to_left(Align::Center), |ui| {
                     let yes = primary_button(ui, glyph, yes, true).clicked();
                     (yes, text_button(ui, icon::CLOSE, "Cancelar").clicked())
                 })
                 .inner
             };
-            match &dialog {
+            match &mut dialog {
                 Dialog::Replace(names, wants) => {
                     label(ui, "Ya hay otro mod con ese identificador", theme::semibold(17.0), TEXT);
                     let more = names.len().saturating_sub(6);
@@ -678,7 +857,9 @@ impl Window {
                     if more > 0 {
                         list += &format!(" y {more} más");
                     }
-                    let text = format!("{list}. Convertir reemplaza el que está en la carpeta de mods, y no se guarda copia.");
+                    let text = format!(
+                        "{list}. Convertir reemplaza el que está en la carpeta de mods. El otro se guarda, uno por coche, y puedes volver a él desde el menú del coche."
+                    );
                     label(ui, text, theme::regular(13.0), TEXT_2);
                     let (yes, no) = buttons(ui, icon::CONVERT, "Reemplazar");
                     if yes {
@@ -688,21 +869,74 @@ impl Window {
                 }
                 Dialog::Remove(car) => {
                     label(ui, format!("¿Quitar {} de EVO?", car.name), theme::semibold(17.0), TEXT);
-                    let text = "Se borra el mod convertido. El coche original de Assetto Corsa no se toca, y puedes convertirlo otra vez.";
+                    let text = if car.kept == Some(false) {
+                        "Se borra el mod convertido. El coche original de Assetto Corsa no se toca, y el mod de otra persona que \
+                         reemplazó sigue guardado."
+                    } else {
+                        "Sale del juego, pero se guarda por si quieres volver atrás. El coche original de Assetto Corsa no se toca."
+                    };
                     label(ui, text, theme::regular(13.0), TEXT_2);
                     let (yes, no) = buttons(ui, icon::TRASH, "Quitar");
                     if yes {
-                        match install::remove(&self.places, &car.id, &car.folder) {
-                            Ok(()) => self.toast(ctx, format!("{} ya no está en EVO", car.name), OK),
-                            Err(e) => self.toast(ctx, e, DANGER),
-                        }
-                        self.reload(ctx);
+                        self.remove(ctx, car);
                     }
                     keep = !yes && !no;
                 }
+                Dialog::Restore(car) => {
+                    label(ui, format!("¿Volver a la versión anterior de {}?", car.name), theme::semibold(17.0), TEXT);
+                    let what = if car.kept == Some(true) { "la conversión anterior" } else { "el mod de otra persona que estaba antes" };
+                    let after = if car.owner == Owner::Nobody { "" } else { " La que está ahora se guarda en su lugar." };
+                    label(ui, format!("Vuelve a EVO {what}, si su SHA-256 sigue siendo el mismo.{after}"), theme::regular(13.0), TEXT_2);
+                    let (yes, no) = buttons(ui, icon::RETRY, "Volver");
+                    if yes {
+                        self.restore(ctx, car);
+                    }
+                    keep = !yes && !no;
+                }
+                Dialog::Interior { car, plan, chosen } => {
+                    label(ui, format!("Interior de {}", car.name), theme::semibold(17.0), TEXT);
+                    label(ui, plan.verdict(), theme::regular(13.0), TEXT_2);
+                    if !plan.pieces.is_empty() {
+                        ScrollArea::vertical().id_salt("piezas").max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 6.0;
+                            for piece in &plan.pieces {
+                                let mut on = chosen.contains(&piece.key);
+                                let kind = match piece.kind {
+                                    Kind::Off => "apagado",
+                                    Kind::Loose => "fuera de sitio",
+                                    Kind::Low => "baja calidad",
+                                };
+                                let text = format!("{} · {kind} · {} triángulos", piece.name, piece.triangles);
+                                ui.horizontal(|ui| {
+                                    if switch(ui, &mut on, &text, ACCENT).changed() && !chosen.remove(&piece.key) {
+                                        chosen.insert(piece.key.clone());
+                                    }
+                                    line(ui, text, theme::regular(12.5), if on { TEXT } else { TEXT_3 });
+                                });
+                            }
+                        });
+                        let text = "Convierte desde una copia con esas piezas puestas en el interior. Tu coche de Assetto Corsa no se \
+                                    toca, y la conversión de ahora se guarda. Es experimental: mira el resultado en EVO.";
+                        label(ui, text, theme::regular(12.0), TEXT_3);
+                    }
+                    ui.add_space(6.0);
+                    ui.allocate_ui_with_layout(vec2(ui.available_width(), 30.0), Layout::right_to_left(Align::Center), |ui| {
+                        let able = !chosen.is_empty() && self.places.content.is_some() && !self.busy(&car.folder);
+                        let go = !plan.pieces.is_empty() && primary_button(ui, icon::SEAT, "Convertir con interior", able).clicked();
+                        if go {
+                            let mut keys: Vec<String> = chosen.iter().cloned().collect();
+                            keys.sort();
+                            self.ask(ctx, vec![(**car).clone()], keys);
+                        }
+                        if text_button(ui, icon::COPY, "Copiar").clicked() {
+                            ui.ctx().copy_text(plan.text());
+                        }
+                        keep = !go && !text_button(ui, icon::CLOSE, "Cerrar").clicked();
+                    });
+                }
                 Dialog::Quit(left) => {
                     label(ui, format!("¿Cerrar con {} por terminar?", plural(*left, "coche", "coches")), theme::semibold(17.0), TEXT);
-                    let text = "La cola no se guarda: al volver tendrás que elegirlos otra vez. Los que ya están en EVO se quedan.";
+                    let text = "La cola se guarda y al volver estará en pausa. El que se está convirtiendo empezará de nuevo.";
                     label(ui, text, theme::regular(13.0), TEXT_2);
                     let (yes, no) = buttons(ui, icon::STOP, "Cerrar igualmente");
                     if yes {
@@ -712,15 +946,15 @@ impl Window {
                     keep = !yes && !no;
                 }
                 Dialog::Text { title, text } => {
-                    line(ui, title, theme::semibold(17.0), TEXT);
-                    let shown = if text.is_empty() { "Todavía no hay nada que contar" } else { text };
+                    line(ui, title.as_str(), theme::semibold(17.0), TEXT);
+                    let shown = if text.is_empty() { "Todavía no hay nada que contar" } else { text.as_str() };
                     ScrollArea::vertical().max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
                         let text = RichText::new(shown).font(theme::regular(12.0)).color(TEXT_2);
                         ui.add(egui::Label::new(text).wrap().selectable(true));
                     });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.allocate_ui_with_layout(vec2(ui.available_width(), 30.0), Layout::right_to_left(Align::Center), |ui| {
                         if primary_button(ui, icon::COPY, "Copiar", true).clicked() {
-                            ctx.copy_text(format!("{title}\n{text}"));
+                            ctx.copy_text(report::redact(&format!("{title}\n{text}")));
                             self.toast(ctx, "Copiado", OK);
                         }
                         keep = !text_button(ui, icon::CLOSE, "Cerrar").clicked();
@@ -734,6 +968,10 @@ impl Window {
         if keep && !modal.should_close() && self.dialog.is_none() {
             self.dialog = Some(dialog);
         }
+    }
+
+    fn look(&mut self) {
+        self.cars.iter_mut().flatten().for_each(|c| c.look(&self.places));
     }
 
     fn overlay(&mut self, ui: &Ui, area: Rect) {
@@ -756,27 +994,57 @@ impl Window {
     }
 }
 
+impl Drop for Window {
+    fn drop(&mut self) {
+        // Volver a una versión o quitarla no se corta a medias por cerrar la ventana.
+        let outcome = self.job.take().filter(|j| j.writes).and_then(|j| j.news.recv().ok());
+        if let Some((folder, past)) = outcome.and_then(|o| o.record) {
+            self.engine.record(&folder, past);
+        }
+    }
+}
+
 impl eframe::App for Window {
     fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.pictures.update(ctx);
         self.snap = self.engine.snapshot();
-        if let Some(cars) = self.scan.as_ref().and_then(|s| s.try_recv().ok()) {
+        if let Some(scan) = self.scan.as_ref().and_then(|s| s.try_recv().ok()) {
             self.scan = None;
+            let (cars, hidden) = match scan {
+                Ok(library) => (Ok(library.cars), library.hidden),
+                Err(e) => (Err(e), Vec::new()),
+            };
+            if !hidden.is_empty() && hidden != self.hidden {
+                let first = hidden[0].display();
+                let more = if hidden.len() > 1 { format!(" y {} más", hidden.len() - 1) } else { String::new() };
+                self.toast(ctx, format!("Ya hay otro coche con la misma carpeta, así que no muestro {first}{more}"), WARN);
+            }
+            self.hidden = hidden;
             self.cars = cars;
             let found: HashSet<&String> = self.cars.iter().flatten().map(|c| &c.folder).collect();
             self.picked.retain(|f| found.contains(f));
         }
         if self.snap.changes != self.seen && self.scan.is_none() {
             self.seen = self.snap.changes;
-            let mods = self.places.mods();
-            self.cars.iter_mut().flatten().for_each(|c| c.owner = install::owner(&mods, &c.id, &c.folder));
+            self.look();
         }
-        if let Some((title, text)) = self.report.as_ref().and_then(|(t, r)| Some((t.clone(), r.try_recv().ok()?))) {
-            self.report = None;
-            self.dialog = Some(Dialog::Text { title, text });
+        if let Some(outcome) = self.job.as_ref().and_then(|j| j.news.try_recv().ok()) {
+            self.job = None;
+            if let Some((folder, past)) = outcome.record {
+                self.engine.record(&folder, past);
+            }
+            match outcome.news {
+                News::Say(text, color) => self.toast(ctx, text, color),
+                News::Show(dialog) => self.later = Some(dialog),
+            }
+            self.look();
+        }
+        if self.dialog.is_none() {
+            self.dialog = self.later.take();
         }
         let left = self.snap.items.iter().filter(|i| !i.state.ended()).count();
-        if left > 0 && !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
+        let running = self.snap.items.iter().any(|i| i.state.running());
+        if running && !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.dialog = Some(Dialog::Quit(left));
         }

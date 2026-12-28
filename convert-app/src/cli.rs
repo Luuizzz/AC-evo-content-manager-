@@ -23,13 +23,14 @@ pub fn run_if_child() -> bool {
     }
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
-        Some("interior") if args.len() > 2 => match crate::interior::report(args[2].as_ref()) {
-            Ok(text) => println!("{text}"),
-            Err(e) => {
-                eprintln!("error: {e:#}");
-                std::process::exit(1);
-            }
-        },
+        Some("interior") if args.len() > 2 => answer(crate::interior::plan(args[2].as_ref()).map(|p| p.text())),
+        Some("interior-plan") if args.len() > 2 => {
+            answer(crate::interior::plan(args[2].as_ref()).and_then(|p| Ok(serde_json::to_string(&p)?)));
+        }
+        Some("rescue") if args.len() > 4 => {
+            let keys: Vec<&str> = args[4..].iter().map(String::as_str).collect();
+            answer(crate::rescue::prepare(args[2].as_ref(), args[3].as_ref(), &keys).map(|()| "Interior rescatado en la copia".into()));
+        }
         Some(command) if ALLOWED.contains(&command) => aceconv_cli::entry(),
         _ => {
             eprintln!("error: orden no admitida");
@@ -37,4 +38,14 @@ pub fn run_if_child() -> bool {
         }
     }
     true
+}
+
+fn answer(result: anyhow::Result<String>) {
+    match result {
+        Ok(text) => println!("{text}"),
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            std::process::exit(1);
+        }
+    }
 }

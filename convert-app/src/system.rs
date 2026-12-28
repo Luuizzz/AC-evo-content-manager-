@@ -13,6 +13,8 @@ pub struct Places {
     pub ace: PathBuf,
     /// Donde se construye antes de instalar.
     pub work: PathBuf,
+    /// Las versiones anteriores de los mods reemplazados o quitados.
+    pub kept: PathBuf,
 }
 
 impl Places {
@@ -26,7 +28,7 @@ impl Places {
         };
         let content = game(&settings.evo, "Assetto Corsa EVO").map(|d| d.join("content.kspkg")).filter(|p| p.is_file());
         let cars = game(&settings.ac, "assettocorsa").map(|d| d.join("content").join("cars")).filter(|p| p.is_dir());
-        Self { content, cars, ace: saved_games().join("ACE"), work: data.join("trabajo") }
+        Self { content, cars, ace: saved_games().join("ACE"), work: data.join("trabajo"), kept: data.join("anteriores") }
     }
 }
 

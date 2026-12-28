@@ -76,16 +76,17 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str, accent: Color32) -> Respo
 
 /// Opciones excluyentes en una misma barra. Devuelve `true` si cambia la elegida.
 pub fn segmented(ui: &mut Ui, name: &str, options: &[&str], selected: &mut usize) -> bool {
-    let widest = |text: &&str| ui.painter().layout_no_wrap((*text).into(), theme::medium(12.5), TEXT).size().x + 20.0;
-    let width = options.iter().map(widest).fold(58.0, f32::max);
-    let (bar, _) = ui.allocate_exact_size(vec2(width * options.len() as f32 + 6.0, 32.0), Sense::hover());
+    let widths: Vec<f32> =
+        options.iter().map(|t| ui.painter().layout_no_wrap((*t).into(), theme::medium(12.5), TEXT).size().x + 20.0).collect();
+    let (bar, _) = ui.allocate_exact_size(vec2(widths.iter().sum::<f32>() + 6.0, 32.0), Sense::hover());
     ui.painter().rect_filled(bar, 10.0, Color32::from_black_alpha(70));
     let before = *selected;
-    let slide = ui.ctx().animate_value_with_time(Id::unique(("segmented", name)), before as f32, 0.16);
-    let cell = |i: f32| Rect::from_min_size(bar.min + vec2(3.0 + i * width, 3.0), vec2(width, 26.0));
-    ui.painter().rect_filled(cell(slide), 8.0, white(0.16));
+    let left = |i: usize| widths[..i].iter().sum::<f32>();
+    let cell = |x: f32, width: f32| Rect::from_min_size(bar.min + vec2(3.0 + x, 3.0), vec2(width, 26.0));
+    let slide = |what: &str, to: f32| ui.ctx().animate_value_with_time(Id::unique(("segmented", name, what)), to, 0.16);
+    ui.painter().rect_filled(cell(slide("x", left(before)), slide("ancho", widths[before])), 8.0, white(0.16));
     for (i, label) in options.iter().enumerate() {
-        let rect = cell(i as f32);
+        let rect = cell(left(i), widths[i]);
         let response = ui.interact(rect, Id::unique(("segment", name, i)), Sense::click());
         if response.clicked() {
             *selected = i;

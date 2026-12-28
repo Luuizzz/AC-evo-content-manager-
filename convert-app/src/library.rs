@@ -9,7 +9,9 @@ use rayon::prelude::*;
 use serde_json::Value;
 
 use crate::install::{Owner, owner};
+use crate::kept;
 use crate::runner::Runner;
+use crate::system::Places;
 
 /// Lo que Custom Shaders Patch escribe en un modelo cifrado, al principio o al final.
 const MARK: &[u8] = b"__AC_SHADERS_PATCH_KN5ENC";
@@ -29,6 +31,23 @@ pub struct Car {
     pub locked: bool,
     pub id: String,
     pub owner: Owner,
+    /// Versión anterior guardada: `Some(true)` si es una conversión, `Some(false)` si es de otra persona.
+    pub kept: Option<bool>,
+}
+
+impl Car {
+    /// Mira otra vez qué hay de este coche en el juego.
+    pub fn look(&mut self, places: &Places) {
+        self.owner = owner(&places.mods(), &self.id, &self.folder);
+        self.kept = kept::card(places, &self.id).map(|c| c.own);
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Library {
+    pub cars: Vec<Car>,
+    /// Coches que no se ven porque otro tiene el mismo nombre de carpeta.
+    pub hidden: Vec<PathBuf>,
 }
 
 fn is_kn5(path: &Path) -> bool {
@@ -116,19 +135,23 @@ fn read(dir: PathBuf, runner: &Runner) -> Car {
         locked,
         id: String::new(),
         owner: Owner::Nobody,
+        kept: None,
         folder,
         dir,
     }
 }
 
-pub fn scan(runner: &Runner, extra: &[PathBuf]) -> Result<Vec<Car>, String> {
+pub fn scan(runner: &Runner, extra: &[PathBuf]) -> Result<Library, String> {
     let installed = runner.places.cars.as_deref().map(|d| files(d).filter(|p| is_car(p)).collect::<Vec<_>>()).unwrap_or_default();
     let mut dirs: Vec<PathBuf> = Vec::new();
     // El identificador sale del nombre de la carpeta: con dos iguales manda la primera.
+    let mut hidden = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for dir in installed.into_iter().chain(extra.iter().flat_map(|d| cars_in(d))) {
         if seen.insert(dir.file_name().unwrap_or_default().to_string_lossy().to_lowercase()) {
             dirs.push(dir);
+        } else if !dirs.contains(&dir) {
+            hidden.push(dir);
         }
     }
     let mut cars: Vec<Car> = dirs.into_par_iter().map(|d| read(d, runner)).collect();
@@ -141,13 +164,12 @@ pub fn scan(runner: &Runner, extra: &[PathBuf]) -> Result<Vec<Car>, String> {
         }
         ids.extend(out.lines().filter_map(|l| l.split_once('\t')).map(|(f, id)| (f.to_owned(), id.trim().to_owned())));
     }
-    let mods = runner.places.mods();
     for car in &mut cars {
         car.id = ids.remove(&car.folder).unwrap_or_default();
-        car.owner = owner(&mods, &car.id, &car.folder);
+        car.look(&runner.places);
     }
     cars.sort_by_cached_key(|c| (c.brand.to_lowercase(), c.name.to_lowercase()));
-    Ok(cars)
+    Ok(Library { cars, hidden })
 }
 
 #[cfg(test)]

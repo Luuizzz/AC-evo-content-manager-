@@ -34,12 +34,18 @@ pub struct Past {
     pub secs: f64,
     /// Triángulos del interior. `Some(0)`: salió sin interior.
     pub interior: Option<u64>,
+    /// SHA-256 del paquete al instalarlo. Vacío en lo instalado por la 0.1.
+    pub seal: String,
+    /// Piezas que se llevaron al interior antes de convertir.
+    pub rescue: Vec<String>,
+    /// Por qué falló el último intento. Los demás datos siguen siendo los del que está instalado.
+    pub error: String,
 }
 
 /// Por carpeta del coche en Assetto Corsa.
 pub type History = BTreeMap<String, Past>;
 
-fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
+pub(crate) fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
     let Ok(text) = fs::read_to_string(path) else { return T::default() };
     serde_json::from_str(&text).unwrap_or_else(|_| {
         let _ = fs::rename(path, path.with_extension("roto"));
@@ -47,7 +53,7 @@ fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
     })
 }
 
-fn save<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+pub(crate) fn save<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
     let temp = path.with_extension("nuevo");
     fs::write(&temp, serde_json::to_string_pretty(value)?)?;
@@ -68,4 +74,23 @@ pub fn history(dir: &Path) -> History {
 
 pub fn save_history(dir: &Path, history: &History) -> io::Result<()> {
     save(&dir.join("historial.json"), history)
+}
+
+/// Un coche que seguía en la cola al cerrar.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pending {
+    pub want: crate::engine::Want,
+    /// Ya convertido y comprobado: solo falta instalarlo.
+    pub built: bool,
+    pub secs: f64,
+    pub interior: Option<u64>,
+}
+
+pub fn queue(dir: &Path) -> Vec<Pending> {
+    load(&dir.join("cola.json"))
+}
+
+pub fn save_queue(dir: &Path, queue: &[Pending]) -> io::Result<()> {
+    save(&dir.join("cola.json"), &queue)
 }
