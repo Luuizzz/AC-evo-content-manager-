@@ -300,6 +300,20 @@ async function settingsPage() {
   klab.append(kbox, document.createTextNode(' ' + t('Keep the game open between drives')));
   boot.append(klab, knote);
 
+  const olab = el('label', 'ctl');
+  const obox = el('input');
+  obox.type = 'checkbox';
+  obox.checked = cfg.go_out !== false;
+  obox.onchange = async () => {
+    const r = await api('config', { go_out: obox.checked });
+    if (r && r.error) { toast(r.error, true); obox.checked = !obox.checked; return; }
+    toast(obox.checked ? t('Drive takes you onto the track') : t('Drive stops at the pit menu'));
+  };
+  const onote = el('div', 'tiny dim', t('Drive also presses Drive in the pit menu once every car has loaded. Turn it off to change the setup before going out.'));
+  onote.style.margin = '2px 0 10px';
+  olab.append(obox, document.createTextNode(' ' + t('Go straight out onto the track')));
+  boot.append(olab, onote);
+
   const dlab = el('label', 'ctl');
   const dbox = el('input');
   dbox.type = 'checkbox';

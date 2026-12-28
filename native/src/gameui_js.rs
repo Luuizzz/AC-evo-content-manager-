@@ -108,6 +108,26 @@ pub const BACK_TO_PIT: &str = r###"
 })()
 "###;
 
+/// The Drive of the pit menu. ⚠ Not while the game is still loading cars, or
+/// says that its button is off.
+pub const GO_OUT: &str = r###"
+(function(){
+  if (!window.ksUI) return 'no-ksUI';
+  var path = '';
+  try { path = (ksUI.menuState.get() || {}).path || ''; } catch (e) {}
+  if (path !== 'pitlane/main') return 'at:' + path;
+  try {
+    var s = window.ModelUISessionState;
+    if (s && s.is_loading_vehicles === true) return 'wait:cars';
+    if (s && s.ui_enable_drive === false) return 'wait:off';
+  } catch (e) {}
+  try {
+    ksUI.requestNoResponse('GameMode', 'Start');
+    return 'sent';
+  } catch (e) { return 'error:' + String((e && (e.message || e)) || e); }
+})()
+"###;
+
 pub const START: &str = r###"
 (async function(){
   /* (the loading page: a start with the menu skipped) */

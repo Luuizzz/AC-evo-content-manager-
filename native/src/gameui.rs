@@ -574,6 +574,11 @@ pub fn where_() -> String {
     run(js::WHERE, &menu_page(), 8.0, 2, false).ok().and_then(|r| ok_str(&r)).unwrap_or_default()
 }
 
+/// Press Drive in the pit menu: "sent", "wait:…", "at:<page>" or an error.
+pub fn go_out() -> String {
+    run(js::GO_OUT, &menu_page(), 5.0, 1, true).ok().and_then(|r| ok_str(&r)).unwrap_or_default()
+}
+
 pub fn in_pits(hint: Option<&str>) -> bool {
     let h = match hint { Some(h) => h.to_string(), None => where_() };
     h.to_lowercase().contains("pitlane")

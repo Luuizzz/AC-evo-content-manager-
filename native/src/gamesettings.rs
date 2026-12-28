@@ -167,7 +167,36 @@ pub fn read(rel: &str) -> Value {
         Ok(()) => serde_json::from_slice::<Value>(&ser.into_inner()).unwrap_or(Value::Null),
         Err(e) => return json!({"ok": false, "error": format!("cannot parse: {e}")}),
     };
-    json!({"ok": true, "file": rel, "message": name, "values": values})
+    let mut kinds = Map::new();
+    kinds_of(&prost_reflect::ReflectMessage::descriptor(&m), &values, "", &mut kinds);
+    json!({"ok": true, "file": rel, "message": name, "values": values, "kinds": kinds})
+}
+
+/// What the schema says of each value there is, by its path: the choices of
+/// an enum in order, or "whole" for a number without decimals.
+fn kinds_of(d: &prost_reflect::MessageDescriptor, v: &Value, at: &str, out: &mut Map<String, Value>) {
+    fn one(k: &prost_reflect::Kind, v: &Value, at: String, out: &mut Map<String, Value>) {
+        use prost_reflect::Kind;
+        match k {
+            Kind::Message(m) => kinds_of(m, v, &at, out),
+            Kind::Enum(e) => { out.insert(at, e.values().map(|x| json!(x.name())).collect()); }
+            Kind::Float | Kind::Double | Kind::Bool | Kind::String | Kind::Bytes => {}
+            _ => { out.insert(at, json!("whole")); }
+        }
+    }
+    let Some(o) = v.as_object() else { return };
+    for (name, x) in o {
+        let Some(f) = d.get_field_by_name(name) else { continue };
+        let here = if at.is_empty() { name.clone() } else { format!("{at}.{name}") };
+        match (f.kind(), x) {
+            (prost_reflect::Kind::Message(m), Value::Object(e)) if f.is_map() => {
+                let k = m.map_entry_value_field().kind();
+                e.iter().for_each(|(n, x)| one(&k, x, format!("{here}.{n}"), out));
+            }
+            (k, Value::Array(l)) => l.iter().enumerate().for_each(|(i, x)| one(&k, x, format!("{here}.{i}"), out)),
+            (k, x) => one(&k, x, here, out),
+        }
+    }
 }
 
 /// Every timestamped copy we have taken of one settings file.
@@ -379,6 +408,31 @@ pub fn restore(rel: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_schema_says_of_each_value() {
+        use prost_types::{field_descriptor_proto::{Label, Type}, *};
+        let f = |n: &str, i: i32, t: Type, many: bool, of: &str| FieldDescriptorProto {
+            name: Some(n.into()), number: Some(i), r#type: Some(t as i32), type_name: (!of.is_empty()).then(|| of.into()),
+            label: Some(if many { Label::Repeated } else { Label::Optional } as i32), ..Default::default()
+        };
+        let m = |n: &str, field: Vec<FieldDescriptorProto>| DescriptorProto { name: Some(n.into()), field, ..Default::default() };
+        let mut top = m("Top", vec![f("list", 1, Type::Message, true, ".Item"), f("cars", 2, Type::Message, true, ".Top.CarsEntry"), f("gain", 3, Type::Float, false, "")]);
+        let mut entry = m("CarsEntry", vec![f("key", 1, Type::String, false, ""), f("value", 2, Type::Message, false, ".Item")]);
+        entry.options = Some(MessageOptions { map_entry: Some(true), ..Default::default() });
+        top.nested_type.push(entry);
+        let value = |n: &str, i: i32| EnumValueDescriptorProto { name: Some(n.into()), number: Some(i), ..Default::default() };
+        let file = FileDescriptorProto {
+            name: Some("t.proto".into()), syntax: Some("proto3".into()),
+            message_type: vec![m("Item", vec![f("n", 1, Type::Int32, false, ""), f("mode", 2, Type::Enum, false, ".Mode")]), top],
+            enum_type: vec![EnumDescriptorProto { name: Some("Mode".into()), value: vec![value("Mode_Off", 0), value("Mode_On", 1)], ..Default::default() }],
+            ..Default::default()
+        };
+        let pool = prost_reflect::DescriptorPool::from_file_descriptor_set(FileDescriptorSet { file: vec![file] }).unwrap();
+        let mut out = Map::new();
+        kinds_of(&pool.get_message_by_name("Top").unwrap(), &json!({"list": [{"n": 1, "mode": "Mode_On"}], "cars": {"ks_a": {"n": 2}}, "gain": 0.5}), "", &mut out);
+        assert_eq!(serde_json::Value::Object(out), json!({"list.0.n": "whole", "list.0.mode": ["Mode_Off", "Mode_On"], "cars.ks_a.n": "whole"}));
+    }
 
     #[test]
     fn the_sound_file_finds_its_message() {

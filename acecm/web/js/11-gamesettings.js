@@ -1,17 +1,7 @@
 /* ACECM UI - gamesettings. One of the ordered classic scripts listed in
    index.html; they share one global scope (see 01-core.js). */
 /* --------------------------------------------------------- game settings -- */
-let gsFile = 'input_settings.inputsettings';
-/* Fields we can name. Everything else keeps the game's own name: better than
-   a guess. No ranges or units: the files do not say them. */
-const GS_NAMES = {
-  steering_lock: 'Steering lock', ffb_gain: 'Force feedback gain', min_force: 'Minimum force', damper_gain: 'Damper gain',
-  road_effects: 'Road effects', kerb_effects: 'Kerb effects', invert_ffb: 'Invert force feedback', speed_sensitivity: 'Speed sensitivity',
-  enabled: 'Enabled', amount: 'Amount', deadzones: 'Dead zones', width: 'Width', height: 'Height', fullscreen: 'Full screen', vsync: 'Vsync',
-  frame_limit: 'Frame limit', fov: 'Field of view', upscaler: 'Upscaler', quality: 'Quality', textures: 'Textures', shadows: 'Shadows',
-  reflections: 'Reflections', motion_blur: 'Motion blur', master: 'Master volume', engine: 'Engine', tyres: 'Tyres', ui: 'Interface',
-  mute_in_background: 'Mute when the game is not in front', devices: 'Devices', bindings: 'Bindings',
-};
+let gsFile = 'video.videosettings';
 /* Other words people look for them by, in both languages. */
 const GS_ALSO = {
   steering_lock: 'volante direccion giro grados rotacion wheel rotation degrees', ffb_gain: 'fuerza volante ffb fuerza del volante wheel strength intensidad',
@@ -22,12 +12,16 @@ const GS_ALSO = {
   frame_limit: 'fps fotogramas frames', fov: 'campo de vision angulo camara camera', upscaler: 'dlss fsr escalado', quality: 'graficos graphics', motion_blur: 'desenfoque',
   master: 'sonido audio sound', engine: 'sonido motor sound', tyres: 'sonido ruedas gomas sound tires', ui: 'sonido menus sound', mute_in_background: 'sonido silencio sound',
 };
-const gsWords = k => Query.norm([k, k.replace(/_/g, ' '), GS_NAMES[k], gsName(k), GS_ALSO[k]].join(' '));
-const gsName = k => (GS_NAMES[k] ? t(GS_NAMES[k]) : k);
-// the readable name, and under it the name the game uses
-const gsLabel = (k, extra) => `<span>${esc(gsName(k))}${extra || ''}${GS_NAMES[k] ? ` <span class="key">${esc(k)}</span>` : ''}</span>`;
+/* "cloudsCustomSettings", "wind_speed", "HEAVY_RAIN" -> words. */
+const gsPlain = k => {
+  const w = String(k).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').trim().split(/\s+/)
+    .map(x => (/^(vr|fov|lod|fps|ffb|dlss|fsr|msaa|abs|ui|ai|id|ers|drs)$/i.test(x) ? x.toUpperCase() : x.toLowerCase())).join(' ');
+  return w.charAt(0).toUpperCase() + w.slice(1);
+};
+const gsName = k => (GS_NAMES[k] ? t(GS_NAMES[k]) : gsPlain(k));
 let gsQuery = '';
 let gsSection = 'picture';
+let gsCar = '';
 /* What was changed and not saved: file -> {path: value}. It outlives a rebuild
    of the page; only Save and Discard clear it. */
 const gsEdits = {};
@@ -42,7 +36,9 @@ const gsPut = (o, path, v) => {
   return true;
 };
 // (the game spells one of its Off with a zero)
-const gsWord = w => (w === '0ff' ? t('Off') : GS_WORDS[w] ? t(GS_WORDS[w]) : /^\d+$/.test(w) ? w + ' %' : w.replace(/_/g, ' '));
+const gsWord = w => (w === '0ff' ? t('Off') : GS_WORDS[w] ? t(GS_WORDS[w]) : /^\d+$/.test(w) ? w + ' %' : /^\d+x$/.test(w) ? w : gsPlain(w));
+// (the image style is saved as one word)
+const gsPreset = v => (/^[A-Za-z_ ]+$/.test(v) ? gsWord(v.replace(/^videoOption/, '')) : String(v ?? ''));
 const gsRound = n => Math.round(n * 1e4) / 1e4;
 
 /* Windows key code -> what is printed on the key. */
@@ -55,12 +51,12 @@ function gsKey(c) {
   return t('Key {n}', { n: c });
 }
 /* An action of the game in words, or null for one of its own tools. */
-function gsAction(a) {
-  if (typeof (a && a.input) !== 'string') return null;
+function gsAction(a, all) {
+  if (typeof (a && a.input) !== 'string') return all && a ? t('Function {n}', { n: a.input }) : null;
   const raw = a.input.replace(/^Input(Action|Axis)_/, '');
-  if (/^(Editor|Dev|AIDev|CarDev|Terrain|Weather|Showroom|Reload)_/.test(raw)) return null;
+  if (!all && /^(Editor|Dev|AIDev|CarDev|Terrain|Weather|Showroom|Reload)_/.test(raw)) return null;
   const [, id, multi] = raw.match(/^(.*?)(_X_\d+)?$/);
-  const name = GS_ACTIONS[id] ? t(GS_ACTIONS[id]) : id.replace(/_/g, ' ');
+  const name = GS_ACTIONS[id] ? t(GS_ACTIONS[id]) : gsPlain(id);
   if (id === 'Car_Paddle_Gear' && (a.payload === 1 || a.payload === 2)) return t(a.payload === 1 ? 'Gear up' : 'Gear down');
   return multi && a.payload ? name + ' · ' + a.payload : name;
 }
@@ -69,10 +65,10 @@ async function gameSettingsPage() {
   const p = $('#page');
   p.innerHTML = '';
   const names = Object.keys(GS_FILE);
-  const [d, aids, ...files] = await Promise.all([api('gamesettings?decodable=1'), api('assists', null, { quiet: true }),
+  const [d, aids, garage, ...files] = await Promise.all([api('gamesettings?decodable=1'), api('assists', null, { quiet: true }), api('cars', null, { quiet: true }),
     ...names.map(n => api('gamesettings/read?file=' + encodeURIComponent(GS_FILE[n]), null, { quiet: true }))]);
-  const data = {};
-  names.forEach((n, i) => { if (files[i] && files[i].ok) data[n] = files[i].values || {}; });
+  const data = {}, kinds = {};
+  names.forEach((n, i) => { if (files[i] && files[i].ok) { data[n] = files[i].values || {}; kinds[n] = files[i].kinds || {}; } });
   if (!GS_CATALOG.some(s => s.id === gsSection)) gsSection = 'picture';
 
   const top = el('div', 'gs-top');
@@ -117,7 +113,7 @@ async function gameSettingsPage() {
     btn.disabled = true;
     const bad = [];
     for (const f of Object.keys(gsEdits)) {
-      const file = GS_FILE[f], now = await api('gamesettings/read?file=' + encodeURIComponent(file));
+      const file = GS_FILE[f] || f, now = await api('gamesettings/read?file=' + encodeURIComponent(file));
       const values = now && now.ok && now.values;
       if (!values || !Object.entries(gsEdits[f]).every(([path, v]) => gsPut(values, path, v))) { bad.push((now && now.error) || file); continue; }
       const r = await api('gamesettings/write', { file, values });
@@ -187,8 +183,9 @@ async function gameSettingsPage() {
     };
     const old = el('em');
     const set = v => { edit(it, v); mark(v); };
-    if (it.k === 'size' || it.k === 'text') {
-      c.append(el('span', 'gs-fixed', esc(it.k === 'size' ? `${was} × ${gsGet(data[it.f], it.p2)}` : was || t('no data'))));
+    if (['size', 'text', 'word', 'fixed'].includes(it.k)) {
+      c.append(el('span', 'gs-fixed', esc(it.k === 'size' ? `${was} × ${gsGet(data[it.f], it.p2)}` : it.k === 'word' ? gsWord(String(was).replace(it.e + '_', ''))
+        : typeof was === 'boolean' ? t(was ? 'Yes' : 'No') : typeof was === 'number' ? fmtNum(gsRound(was), was % 1 ? 2 : 0) : gsPreset(was) || t('no data'))));
       return r;
     }
     if (it.k === 'sel') {
@@ -213,10 +210,16 @@ async function gameSettingsPage() {
       b.setAttribute('aria-label', name);
       b.onchange = () => set(b.checked);
       c.append(b);
+    } else if (it.k === 'str') {
+      const i = el('input');
+      i.type = 'text'; i.value = val;
+      i.setAttribute('aria-label', name);
+      i.oninput = () => set(i.value);
+      c.append(i);
     } else if (it.k === 'pct') {
       c.append(slider(name, gsRound(val * 100), 1, 100, '%', n => set(n === gsRound(was * 100) ? was : gsRound(n / 100))));
     } else {
-      c.append(slider(name, gsRound(val), 1, 0, it.u, n => set(n === gsRound(was) ? was : Number.isInteger(was) && /frame_rate_limit|max_(ahead|behind)/.test(it.p) ? Math.round(n) : n)));
+      c.append(slider(name, gsRound(val), 1, 0, it.u, n => set(n === gsRound(was) ? was : (kinds[it.f] || {})[it.p] === 'whole' ? Math.round(n) : n)));
     }
     c.append(old);
     mark(val);
@@ -255,7 +258,7 @@ async function gameSettingsPage() {
   }
 
   /* ---- keys and buttons: read, never written --------------------------- */
-  function bindRows() {
+  function bindRows(all, only) {
     const out = [];
     const add = (device, action, how) => {
       const same = out.find(x => x.device === device && x.action === action);
@@ -263,19 +266,19 @@ async function gameSettingsPage() {
     };
     let hidden = 0;
     const kb = t('Keyboard');
-    ((data.keys || {}).keyboard_commands || []).forEach(k => {
-      const a = gsAction(k.action);
+    (only !== 'pads' && (data.keys || {}).keyboard_commands || []).forEach(k => {
+      const a = gsAction(k.action, all);
       if (!a) { hidden++; return; }
       add(kb, a, [...(k.required_modifiers || []), k.key].map(gsKey));
     });
-    ((data.pads || {}).input_controllers || []).forEach(c => {
+    (only !== 'keys' && (data.pads || {}).input_controllers || []).forEach(c => {
       const who = (c.controller || {}).product_name || t('Controller'), x = (c.controller || {}).xinput;
       (c.axii || []).forEach(a => {
-        const n = gsAction({ input: a.input });
+        const n = gsAction({ input: a.input }, all);
         if (n) add(who, n, [x && GS_PAD_AXES[a.index] ? t(GS_PAD_AXES[a.index]) : t('Axis {n}', { n: a.index + 1 })]); else hidden++;
       });
       (c.commands || []).forEach(b => {
-        const n = gsAction(b.action), btn = x && GS_PAD[b.index] ? t(GS_PAD[b.index]) : t('Button {n}', { n: b.index + 1 });
+        const n = gsAction(b.action, all), btn = x && GS_PAD[b.index] ? t(GS_PAD[b.index]) : t('Button {n}', { n: b.index + 1 });
         if (n) add(who, n, b.require_shift ? [t('Shift button'), btn] : [btn]); else hidden++;
       });
     });
@@ -293,11 +296,117 @@ async function gameSettingsPage() {
     });
   }
 
+  /* ---- what the game keeps for each car -------------------------------- */
+  const label = Object.fromEntries(((garage && garage.cars) || []).filter(c => c.model).map(c => [c.model, c.label]));
+  const carName = c => label[c] || gsPlain(c.replace(/^ks_/, ''));
+  function carGroups(c) {
+    const put = (f, at, list) => list.map(x => ({ ...x, f, p: at + '.' + x.p }));
+    const eye = gsGet(data.views, 'drivableSettings.mapCarCameraData.' + c) || {};
+    return [{ head: 'Seat and display', items: put('dash', 'mapDashSettings.' + c, GS_CAR_SEAT) },
+      ...(gsGet(data.mirrors, `mapCarMirrorData.${c}.mirrors`) || []).map((m, i) => ({ head: GS_CAR_SIDE[m.type] || 'Mirror', items: put('mirrors', `mapCarMirrorData.${c}.mirrors.${i}`, GS_CAR_MIRROR) })),
+      { head: 'Rear camera', items: put('mirrors', `mapCarMirrorData.${c}.rearCamera`, GS_CAR_MIRROR) },
+      ...(eye.positions || []).map((_, i) => ({ title: t('Driving view {n}', { n: i + 1 }), items: [...put('views', `drivableSettings.mapCarCameraData.${c}.positions.${i}`, GS_CAR_EYE),
+        ...put('views', `drivableSettings.mapCarCameraData.${c}.rotations.${i}`, GS_CAR_TILT)] }))];
+  }
+  const carsKept = [...new Set([...Object.keys((data.dash || {}).mapDashSettings || {}), ...Object.keys((data.mirrors || {}).mapCarMirrorData || {}), ...Object.keys(gsGet(data.views || {}, 'drivableSettings.mapCarCameraData') || {})])]
+    .filter(c => !c.includes('.') && carGroups(c).some(g => g.items.some(it => gsGet(data[it.f], it.p) !== undefined))).sort((a, b) => carName(a).localeCompare(carName(b)));
+  if (!carsKept.includes(gsCar)) gsCar = carsKept[0] || '';
+  function carPick() {
+    const s = el('select');
+    s.setAttribute('aria-label', t('Car'));
+    carsKept.forEach(c => { const o = el('option', null, esc(carName(c))); o.value = c; s.append(o); });
+    s.value = gsCar;
+    s.onchange = () => { gsCar = s.value; show(); };
+    return s;
+  }
+
+  /* ---- everything else: what no other section shows --------------------- */
+  const shown = new Set(GS_CATALOG.flatMap(s => s.groups.flatMap(g => (g.items || []).flatMap(it => [it.f + ' ' + it.p, it.f + ' ' + it.p2]))));
+  const elsewhere = (f, p) => shown.has(f + ' ' + p) || GS_CATALOG.some(s => s.groups.some(g => g.list && g.list.f === f && p.startsWith(g.list.p + '.')))
+    || (/(^|\.)map(DashSettings|CarMirrorData|CarCameraData)\./.test(p) && carsKept.some(c => p.includes('.' + c + '.')) && carsAll.has(f + ' ' + p));
+  const carsAll = new Set(carsKept.flatMap(c => carGroups(c).flatMap(g => g.items.map(it => it.f + ' ' + it.p))));
+  function restItem(f, p, k, v, name) {
+    const kind = (kinds[f] || {})[p], it = { f, p, name, n: '', d: '' };
+    if (GS_FIXED.test(k) || k.includes('.')) return { ...it, d: /_available$|^can_use_/.test(k) ? 'Whether this PC can use it.' : '', k: Array.isArray(kind) ? 'word' : 'fixed', e: String(v).split('_')[0] };
+    if (Array.isArray(kind)) {
+      const e = kind[0].split('_')[0], same = kind.every(x => x.startsWith(e + '_'));
+      return { ...it, k: 'sel', e: same ? e : '', o: kind.map(x => (same ? x.slice(e.length + 1) : x)).join(' ') };
+    }
+    return { ...it, k: typeof v === 'boolean' ? 'sw' : typeof v === 'number' ? 'num' : kind ? 'fixed' : 'str' };
+  }
+  /* The values under one level, then a heading for each level below it. */
+  function restOf(f, v, p, crumbs, out) {
+    const items = [], below = [], list = Array.isArray(v), own = crumbs[crumbs.length - 1];
+    Object.keys(v).forEach(k => {
+      const x = v[k], at = p ? p + '.' + k : k;
+      const name = list ? `${own} ${Number(k) + 1}` : carName(k) !== gsPlain(k) && label[k] ? carName(k) : gsName(k);
+      if (x !== null && typeof x === 'object') below.push([x, at, [...crumbs, name]]);
+      else if (x !== null && !elsewhere(f, at)) items.push(restItem(f, at, k, x, name));
+    });
+    if (items.length) out.push({ crumbs, items });
+    below.forEach(b => restOf(f, ...b, out));
+    return out;
+  }
+  async function rest(box) {
+    box.append(el('p', 'dim', esc(t('What the game saves and is not in the sections above. Most of it is adjusted by the game itself: change something only if you know what it does.'))));
+    const file = gsFile, f = names.find(n => GS_FILE[n] === file) || file;
+    if (!data[f]) {
+      const r = await api('gamesettings/read?file=' + encodeURIComponent(file), null, { quiet: true });
+      if (r && r.ok) { data[f] = r.values || {}; kinds[f] = r.kinds || {}; }
+      else { box.append(gsFilePick(d, show), el('div', 'empty', esc((r && r.error) || t('Could not read that')))); return; }
+    }
+    box.append(gsFilePick(d, show));
+    if (f === 'keys' || f === 'pads') {
+      box.append(el('p', 'dim', esc(t('To change one, use the controls page of the game: it has to hear the key or the button.'))));
+      bindTables(bindRows(true, f).rows, box);
+      return;
+    }
+    const groups = restOf(f, data[f], '', [], []);
+    if (!groups.length) { box.append(el('div', 'empty', esc(t('All of this file is in the sections above.')))); return; }
+    const find = el('input');
+    find.type = 'search';
+    find.placeholder = t('Filter this file…');
+    find.setAttribute('aria-label', t('Filter this file…'));
+    const at = el('div');
+    box.append(find, at);
+    const many = n => (n === 1 ? t('1 setting') : t('{n} settings', { n }));
+    const paint = () => {
+      const words = Query.norm(find.value).split(/\s+/).filter(Boolean);
+      at.replaceChildren();
+      const tops = [...new Set(groups.map(g => g.crumbs[0] || ''))];
+      tops.forEach(top => {
+        const mine = groups.filter(g => (g.crumbs[0] || '') === top).map(g => ({ ...g, items: g.items.filter(it => {
+          const q = Query.norm([...g.crumbs, it.name, it.p.replace(/[._]/g, ' '), it.p.split('.').pop()].join(' '));
+          return words.every(w => q.includes(w));
+        }) })).filter(g => g.items.length);
+        if (!mine.length) return;
+        const fold = el('details', 'gs-fold', `<summary><b>${esc(top || t('General'))}</b><span>${esc(many(mine.reduce((n, g) => n + g.items.length, 0)))}</span></summary>`);
+        // (made when it is opened: some files hold thousands)
+        const fill = () => {
+          if (!fold.open || fold.dataset.full) return;
+          fold.dataset.full = '1';
+          mine.forEach(g => {
+            const rows = g.items.map(it => { const r = settingRow(it); if (r) r.title = it.p; return r; }).filter(Boolean);
+            if (g.crumbs.length > 1) fold.append(el('h3', null, esc(g.crumbs.slice(1).join(' · '))));
+            fold.append(...rows);
+          });
+        };
+        fold.ontoggle = fill;
+        fold.open = tops.length === 1 || !!words.length;
+        fill();
+        at.append(fold);
+      });
+      if (!at.children.length) at.append(el('div', 'empty', esc(t('No setting matches'))));
+    };
+    find.oninput = paint;
+    paint();
+  }
+
   const itemsOf = g => {
     if (!g.list) return g.items;
     return (gsGet(data[g.list.f], g.list.p) || []).map((_, i) => ({ ...g.list, p: `${g.list.p}.${i}`, name: t(g.list.n, { n: i + 1 }) }));
   };
-  const itemWords = (it, g, s) => Query.norm([it.name || t(it.n), it.n, t(it.d), g.head && t(g.head), g.head, t(s.label), s.label, it.q, it.p.split('.').pop().replace(/_/g, ' '),
+  const itemWords = (it, g, s) => Query.norm([it.name || t(it.n), it.n, t(it.d), g.title, g.head && t(g.head), g.head, t(s.label), s.label, it.q, it.p.split('.').pop().replace(/_/g, ' '),
     ...it.p.split('.').map(k => GS_ALSO[k])].filter(Boolean).join(' '));
 
   function sectionInto(s, words) {
@@ -305,12 +414,20 @@ async function gameSettingsPage() {
     const hit = q => !words || words.every(w => q.includes(w));
     const box = el('section', 'gs-part');
     box.append(el('h2', null, esc(t(s.label))));
-    s.groups.forEach(g => {
+    if (s.cars && carsKept.length) {
+      if (!words) box.append(el('p', 'dim', esc(t('The game keeps these for each car. Only the cars you have adjusted or driven are here.'))));
+      box.append(carPick());
+    }
+    (s.cars && gsCar ? carGroups(gsCar) : s.groups).forEach(g => {
+      if (g.need && gsGet(data.video, g.need) !== true) {
+        if (!words) box.append(el('h3', null, esc(t(g.head))), el('p', 'dim', esc(t(g.note))));
+        return;
+      }
       const rows = itemsOf(g).filter(it => hit(itemWords(it, g, s))).map(settingRow).filter(Boolean);
       if (!rows.length) return;
       any = true;
-      if (g.head) box.append(el('h3', null, esc(t(g.head))));
-      if (g.note) box.append(el('p', 'dim', esc(t(g.note))));
+      if (g.title || g.head) box.append(el('h3', null, esc(g.title || t(g.head))));
+      if (g.note && !g.need) box.append(el('p', 'dim', esc(t(g.note))));
       box.append(...rows);
     });
     if (s.aids) {
@@ -328,10 +445,10 @@ async function gameSettingsPage() {
         else box.append(el('div', 'empty', esc(t('The game has not saved any yet. Open it once and come back.'))));
         const idle = ((data.pads || {}).input_controllers || []).filter(c => !(c.commands || []).length && !(c.axii || []).length).map(c => (c.controller || {}).product_name).filter(Boolean);
         if (!words && idle.length) box.append(el('p', 'dim', esc(t('Seen by the game, with nothing assigned: {names}', { names: [...new Set(idle)].join(', ') }))));
-        if (!words && hidden) box.append(el('p', 'dim', esc(t('{n} more belong to the game\'s own tools; they are in Advanced.', { n: hidden }))));
+        if (!words && hidden) box.append(el('p', 'dim', esc(t('{n} more belong to the game\'s own tools; they are in Everything else.', { n: hidden }))));
       }
     }
-    if (!any && !words && s.groups.length) box.append(el('div', 'empty', esc(t('The game has not saved any yet. Open it once and come back.'))));
+    if (!any && !words && (s.groups.length || s.cars)) box.append(el('div', 'empty', esc(t('The game has not saved any yet. Open it once and come back.'))));
     return any || !words ? box : null;
   }
 
@@ -345,7 +462,7 @@ async function gameSettingsPage() {
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     if (words.length) {
-      const found = GS_CATALOG.map(s => (s.groups.length || s.binds || s.aids ? sectionInto(s, words) : null)).filter(Boolean);
+      const found = GS_CATALOG.map(s => (s.groups.length || s.binds || s.aids || (s.cars && gsCar) ? sectionInto(s, words) : null)).filter(Boolean);
       body.replaceChildren(...(found.length ? found : [el('div', 'empty', esc(t('No setting matches')))]));
       return;
     }
@@ -353,7 +470,7 @@ async function gameSettingsPage() {
     if (s.id !== 'copies' && s.id !== 'raw') { body.replaceChildren(sectionInto(s)); return; }
     const box = el('section', 'gs-part');
     box.append(el('h2', null, esc(t(s.label))));
-    await (s.id === 'raw' ? gsRaw : gsShare)(box, d);
+    await (s.id === 'raw' ? rest(box) : gsShare(box, d));
     if (mine === run) body.replaceChildren(box);
   }
   GS_CATALOG.forEach(s => {
@@ -368,16 +485,16 @@ async function gameSettingsPage() {
 }
 
 /* The file the two last sections work on. */
-function gsFilePick(d) {
+function gsFilePick(d, then) {
   const sel = el('select');
   sel.setAttribute('aria-label', t('Settings file'));
   (d.files || []).filter(f => f.decodable).forEach(f => {
-    const o = el('option', null, esc(f.label ? t(f.label) + ' · ' + f.file : f.file));
+    const o = el('option', null, esc(!f.label ? f.file : then ? t(f.label) : t(f.label) + ' · ' + f.file));
     o.value = f.file;
     if (f.file === gsFile) o.selected = true;
     sel.append(o);
   });
-  sel.onchange = () => { gsFile = sel.value; gameSettingsPage(); };
+  sel.onchange = () => { gsFile = sel.value; (then || gameSettingsPage)(); };
   return sel;
 }
 
@@ -445,7 +562,7 @@ async function gsShare(share, d) {
              ? ', ' + esc(t('{n} skipped (controller bindings)', { n: Object.keys(r.skipped).length })) : '')
         : `<b>${esc(r.error || t('Import failed'))}</b>`;
       if (r.failed && Object.keys(r.failed).length)
-        snote.innerHTML += '<pre class="log">' + esc(JSON.stringify(r.failed, null, 2)) + '</pre>';
+        snote.innerHTML += Object.entries(r.failed).map(([f, why]) => `<div>${esc(f)}: ${esc(typeof why === 'string' ? why : (why && why.error) || t('Failed'))}</div>`).join('');
       toast(r.ok ? t('Settings imported') : t('Import failed'), !r.ok);
       if (r.ok) setTimeout(gameSettingsPage, 900);
     };
@@ -473,129 +590,4 @@ async function gsShare(share, d) {
     });
   };
 
-}
-
-/* Every field of one file, with the game's own names. */
-async function gsRaw(p, d) {
-  p.append(el('p', 'dim', esc(t('Everything the game saves, with its own names. Change something here only if you know what it does.')) + ` <span title="protobuf">${esc(d.dir || '')}</span>`));
-  const r = await api('gamesettings/read?file=' + encodeURIComponent(gsFile));
-  p.append(gsFilePick(d));
-  if (!r.ok) { p.append(el('div', 'empty', esc(r.error || t('Could not read that')))); return; }
-
-  const card = p;
-  const search = el('input');
-  search.type = 'search';
-  search.placeholder = t('Filter this file…');
-  search.setAttribute('aria-label', t('Filter this file…'));
-  search.value = '';
-  p.append(search);
-  const none = el('div', 'empty', esc(t('No setting matches')));
-  none.hidden = true;
-  const draft = r.values || {};
-  const touched = new Map();
-
-  // Render nested objects as sections; scalars as typed inputs. Lists and deep
-  // structures (controller bindings) are shown read-only as JSON rather than
-  // pretending a form can safely edit them.
-  const render = (obj, parent, path) => {
-    Object.entries(obj).forEach(([k, v]) => {
-      const here = path.concat([k]);
-      if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
-        const sec = el('div', 'gs-sec');
-        sec.style.gridColumn = '1 / -1';
-        sec.dataset.q = gsWords(k);
-        sec.append(el('div', 'tiny dim',
-          `<b>${esc(gsName(k))}</b>` + (GS_NAMES[k] ? ` <span class="key">${esc(k)}</span>` : '')));
-        const g = el('div', 'gs-in');
-        sec.append(g);
-        parent.append(sec);
-        render(v, g, here);
-        return;
-      }
-      if (Array.isArray(v)) {
-        const l = el('label', 'f', gsLabel(k, ' <span class="dim">· ' + esc(t('{n} item(s), read only', { n: v.length })) + '</span>'));
-        l.dataset.q = gsWords(k);
-        const ta = el('input');
-        ta.value = JSON.stringify(v).slice(0, 120);
-        ta.disabled = true;
-        l.append(ta);
-        parent.append(l);
-        return;
-      }
-      if (typeof v === 'boolean') {
-        const l = el('label', 'ctl');
-        const cb = el('input'); cb.type = 'checkbox'; cb.checked = v;
-        cb.onchange = () => setAt(draft, here, cb.checked);
-        l.append(el('span', null, gsLabel(k)), cb);
-        l.dataset.q = gsWords(k);
-        parent.append(l);
-        return;
-      }
-      const l = el('label', 'f', gsLabel(k));
-      l.dataset.q = gsWords(k);
-      const inp = el('input');
-      const numeric = typeof v === 'number';
-      inp.type = numeric ? 'number' : 'text';
-      if (numeric) inp.step = 'any';
-      inp.value = v;
-      inp.oninput = () => setAt(draft, here, numeric ? Number(inp.value) : inp.value);
-      l.append(inp);
-      parent.append(l);
-    });
-  };
-  const setAt = (o, path, val) => {
-    if (o === draft) touched.set(path.join('\n'), [path, val]);
-    let cur = o;
-    for (let i = 0; i < path.length - 1; i++) cur = cur[path[i]];
-    cur[path[path.length - 1]] = val;
-  };
-  const fieldsBox = el('div', 'gs-fields');
-  card.append(fieldsBox, none);
-  render(draft, fieldsBox, []);
-  // hides what does not match; a section that matches by name stays whole
-  const sift = box => {
-    let any = false;
-    for (const n of box.children) {
-      const q = Query.norm(search.value).split(/\s+/).filter(Boolean);
-      let hit = q.every(w => (n.dataset.q || '').includes(w));
-      const inner = n.classList.contains('gs-sec') ? n.lastElementChild : null;
-      if (inner) {
-        if (hit) inner.querySelectorAll('[data-q]').forEach(x => { x.hidden = false; });
-        else hit = sift(inner);
-      }
-      n.hidden = !hit;
-      any = any || hit;
-    }
-    return any;
-  };
-  const filter = () => { none.hidden = sift(fieldsBox); };
-  search.oninput = filter;
-  filter();
-
-  const row = el('div', 'row');
-  // (the bar below has the main button while other changes wait)
-  const save = el('button', Object.keys(gsEdits).length || Object.keys(gsAidEdits).length ? null : 'primary', t('Save to game'));
-  save.disabled = !!d.game_running;
-  save.onclick = async () => {
-    if (!touched.size) { toast(t('Nothing changed')); return; }
-    // (onto the file as it is now, as the sections above do)
-    const now = await api('gamesettings/read?file=' + encodeURIComponent(gsFile));
-    if (!now.ok) { toast(now.error || t('Failed'), true); return; }
-    try { for (const [path, val] of touched.values()) setAt(now.values, path, val); }
-    catch (e) { toast(t('The file changed meanwhile: open this page again'), true); return; }
-    const res = await api('gamesettings/write', { file: gsFile, values: now.values });
-    toast(res.ok ? t('Saved (a backup was kept)') : (res.error || t('Failed')),
-          !res.ok);
-    if (res.ok) gameSettingsPage();
-  };
-  const rest = el('button', 'sm danger', t('Restore backup'));
-  rest.onclick = async () => {
-    if (!await ask(t('Restore this file from the ACECM backup?'), t('Restore'))) return;
-    const res = await api('gamesettings/restore', { file: gsFile });
-    toast(res.ok ? t('Restored') : (res.error || t('Failed')), !res.ok);
-    gameSettingsPage();
-  };
-  const note = el('div', 'tiny dim grow', t('Every save backs up first and keeps a dated copy.'));
-  row.append(save, rest, note);
-  card.append(row);
 }

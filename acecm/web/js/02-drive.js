@@ -813,7 +813,24 @@ async function driveScreen(online) {
   // the step checklist sits right under the button it reports on
   const stepsBox = el('div', 'jobsteps');
   stepsBox.hidden = true;
-  goFoot.append(pwField, frField, driveBtn, evoBtn, stepsBox, st);
+  // the same as in Settings, at hand for the day the setup needs a look first
+  let goOut = true;
+  const outBox = el('label', 'ctl go-out');
+  const outChk = el('input');
+  outChk.type = 'checkbox';
+  outChk.checked = true;
+  outBox.append(outChk, el('span', null, esc(tt('Go straight out onto the track'))));
+  outBox.title = tt('Drive also presses Drive in the pit menu once every car has loaded. Turn it off to change the setup before going out.');
+  outBox.hidden = true;
+  const paintOut = () => { outChk.checked = goOut; if (st.textContent) st.textContent = goHint((lastJob || {}).game_running); };
+  outChk.onchange = async () => {
+    goOut = outChk.checked;
+    const r = await api('config', { go_out: goOut });
+    if (r && r.error) { toast(r.error, true); goOut = !goOut; }
+    paintOut();
+  };
+  api('config', null, { quiet: true }).then(c => { if (c && c.go_out === false) { goOut = false; paintOut(); } });
+  goFoot.append(pwField, frField, driveBtn, outBox, evoBtn, stepsBox, st);
 
   /* ---- Online: ONE panel, laid out like any server browser -------------
      Tabs and tools across the top, the list filling the middle, and what
@@ -1962,6 +1979,7 @@ async function driveScreen(online) {
     const on = sel.via !== 'sp';
     spFields.forEach(n => { n.style.display = on ? 'none' : ''; });
     extras.style.display = on ? 'none' : '';
+    outBox.hidden = on;
     layoutOnline(on);
     paintFreeRoam();
     if (sel.via === 'server') {
@@ -2140,7 +2158,7 @@ async function driveScreen(online) {
     return v === 'local' ? tt('Starts your server if it is stopped, opens the game and joins.')
       : v === 'server' ? tt('Opens the game and joins with this car.')
       : v === 'roam' ? tt('Opens the game on the map, at the place you chose.')
-      : tt('Opens the game and leaves you in the pit menu, where you can change the setup.');
+      : goOut ? tt('Opens the game and takes you out onto the track.') : tt('Opens the game and leaves you in the pit menu, where you can change the setup.');
   }
   function idleLabel() {
     if (sel.via === 'local')

@@ -1925,9 +1925,76 @@ fn tell_car() -> bool {
     }
 }
 
-/// From now on, once it is there. (Nothing is asked for: the job is done.)
-fn tell_car_in_the_pits(car: String) {
+/// "Straight out": Drive in the pit menu is pressed as well.
+fn goes_out() -> bool {
+    config::load().get("go_out").and_then(|v| v.as_bool()).unwrap_or(true)
+}
+
+fn pits_hint() -> &'static str {
+    if goes_out() { "loading — then straight out onto the track" } else { "in the pit menu — change setup, then Drive in-game" }
+}
+
+/// What a look at the pit menu means for pressing its Drive.
+#[derive(Debug, PartialEq)]
+enum Out { Done, Wait, Stop }
+
+/// ⚠ Someone who opened another page of the pit menu (setup, settings) is
+/// at work there: their Drive is theirs to press.
+fn out_of(said: &str, been: bool) -> Out {
+    match said {
+        "sent" => Out::Done,
+        s if been && s.starts_with("at:") && s != "at:" => Out::Stop,
+        _ => Out::Wait,
+    }
+}
+
+/// Once all is loaded: the car told to the game where it has to be, then out.
+/// (Nothing is asked for: the job is done.)
+fn in_the_pits(car: Option<String>) {
+    let out = goes_out();
+    if car.is_none() && !out {
+        return;
+    }
+    let job = job_get("started");
     std::thread::spawn(move || {
+        if let Some(car) = car {
+            tell_car_in_the_pits(car);
+        }
+        if !out {
+            return;
+        }
+        let (t, mut been, mut last) = (Instant::now(), false, String::new());
+        // (another Drive takes over)
+        while game_running() && job_get("started") == job && t.elapsed() < Duration::from_secs(300) {
+            std::thread::sleep(Duration::from_millis(if been { 700 } else { 500 }));
+            if !been {
+                // the page gets a moment to settle
+                been = gameui::in_pits(None);
+                if been {
+                    std::thread::sleep(Duration::from_millis(1500));
+                }
+                continue;
+            }
+            let said = gameui::go_out();
+            if said != last {
+                logs::info(format!("drive: Drive in the pit menu: {said}"));
+                last = said.clone();
+            }
+            match out_of(&said, been) {
+                Out::Wait => {}
+                Out::Done => {
+                    gameui::focus_game();
+                    return;
+                }
+                Out::Stop => return,
+            }
+        }
+        logs::info("drive: Drive in the pit menu was not pressed");
+    });
+}
+
+fn tell_car_in_the_pits(car: String) {
+    {
         let t = Instant::now();
         while game_running() && !gameui::in_pits(None) && t.elapsed() < Duration::from_secs(240) {
             std::thread::sleep(Duration::from_millis(500));
@@ -1936,7 +2003,7 @@ fn tell_car_in_the_pits(car: String) {
         while game_running() && !tell_car() {
             std::thread::sleep(Duration::from_millis(700));
         }
-    });
+    }
 }
 
 /// The game was started into a session: "live" when it is there, "menu" when
@@ -2015,9 +2082,9 @@ fn run_sp(pick: &Map<String, Value>) -> Result<(), Cancelled> {
         match end {
             "live" => {
                 boot_took("on the track");
-                tell_car_in_the_pits(s_or(get(pick, "car")));
+                in_the_pits(Some(s_or(get(pick, "car"))));
                 gameui::focus_game();
-                set(json!({"phase": "launched", "hint": "in the pit menu — change setup, then Drive in-game"}));
+                set(json!({"phase": "launched", "hint": pits_hint()}));
                 return Ok(());
             }
             "menu" => {}
@@ -2043,10 +2110,8 @@ fn run_sp(pick: &Map<String, Value>) -> Result<(), Cancelled> {
         directstart::remember(w, started);
     }
     let car = s_or(get(pick, "car"));
-    if kept && started_with().is_some_and(|was| was != car) {
-        tell_car_in_the_pits(car);
-    }
-    set(json!({"phase": "launched", "hint": "in the pit menu — change setup, then Drive in-game"}));
+    in_the_pits((kept && started_with().is_some_and(|was| was != car)).then_some(car));
+    set(json!({"phase": "launched", "hint": pits_hint()}));
     Ok(())
 }
 
@@ -3212,6 +3277,15 @@ mod tests {
     fn when_a_drive_is_on_its_way() {
         assert!(super::starts("launching_game") && super::starts("writing"));
         assert!(!["", "idle", "launched", "failed", "cancelled"].iter().any(|p| super::starts(p)));
+    }
+
+    #[test]
+    fn drive_in_the_pit_menu() {
+        assert_eq!(out_of("sent", true), Out::Done);
+        assert_eq!(out_of("wait:cars", true), Out::Wait);
+        assert_eq!(out_of("", true), Out::Wait);
+        assert_eq!(out_of("at:", true), Out::Wait);
+        assert_eq!(out_of("at:pitlane/setup", true), Out::Stop);
     }
 
     #[test]
