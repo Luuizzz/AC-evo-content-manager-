@@ -608,7 +608,7 @@ async function convertPage() {
     htitle.innerHTML = '<b>' + esc(c.name || c.folder) + '</b>';
     const l = c.last;
     hsub.innerHTML = esc((T ? [c.country, c.length] : [c.brand, c.year, c.power]).filter(Boolean).join(' · '))
-      + (l && l.ok ? '<br>' + esc(t('Last converted {when}, in {n} s', { when: cvAgo(l.at), n: l.secs }))
+      + (l && l.ok ? '<br>' + esc(l.secs ? t('Last converted {when}, in {n} s', { when: cvAgo(l.at), n: l.secs }) : t('Converted {when}', { when: cvAgo(l.at) }))
         + (l.check ? ' · ' + esc(t('{n} error(s)', { n: l.check.errors }) + ', ' + t('{n} warning(s)', { n: l.check.warnings })) : '') : '');
     go_.textContent = l && l.ok ? t('Convert again') : t('Convert');
     grid.querySelectorAll('.cv-card').forEach(x => x.classList.toggle('on', x.dataset.folder === c.folder));

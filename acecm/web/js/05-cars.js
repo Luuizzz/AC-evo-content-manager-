@@ -22,6 +22,7 @@ const CAR_FIELDS = {
   rating: { type: 'num', alias: ['nota'], label: 'Rating' },
   fav: { type: 'bool', alias: ['favorito', 'favourite'], label: 'Favourite', not: 'Not favourite' },
   mod: { type: 'bool', alias: ['mods'], label: 'Mod', not: 'Not a mod' },
+  converted: { type: 'bool', alias: ['convertido', 'convertidos', 'ac1'], label: 'Converted from AC', not: 'Not converted from AC' },
   broken: { type: 'bool', alias: ['rotos', 'roto', 'errors'], label: 'Broken', not: 'Not broken' },
   driven: { type: 'num', alias: ['veces', 'lanzado'], label: 'Times launched' },
   notes: { type: 'text', alias: ['apuntes'], label: 'Notes' },
@@ -47,6 +48,7 @@ function carKey(m) { return 'car:' + m.model; }
 function carGet(m, k) {
   if (k in SPEC_OF || k === 'speed' || k === 'turbo') return specValue(carsData.specs[m.model], k);
   if (k === 'broken') return !!carIssue(m);
+  if (k === 'converted') return !!m.source;
   if (k === 'brand' || k === 'mod') return m[k];
   return mineGet(carKey(m), k);
 }
@@ -96,6 +98,7 @@ function carModels(cars, audit, side) {
     const m = models.get(id);
     m.presets.push(c);
     if (c.mod) m.mod = true;
+    if (c.converted_from) m.source = c.converted_from;
   }
   const byPreset = new Map();
   for (const m of models.values()) for (const p of m.presets) byPreset.set(p.id, m);
@@ -103,9 +106,10 @@ function carModels(cars, audit, side) {
   for (const a of (audit && audit.mods) || []) {
     const ids = [...(a.cars || []), ...(inside.get(a.name) || [])].map(c => c.id).concat(a.name);
     const own = [...new Set(ids.map(i => byPreset.get(i) || models.get(i)).filter(Boolean))];
-    if (own.length) { for (const m of own) { m.audit = a; m.mod = true; } continue; }
+    const source = ((a.cars || []).find(c => c.source) || {}).source;
+    if (own.length) { for (const m of own) { m.audit = a; m.mod = true; m.source = m.source || source; } continue; }
     const label = ((a.cars || [])[0] || {}).label || a.name.replace(/_/g, ' ').replace(/(^| )\p{L}/gu, x => x.toUpperCase());
-    models.set(a.name, { model: a.name, name: label, brand: '', mod: true, presets: [], audit: a });
+    models.set(a.name, { model: a.name, name: label, brand: '', mod: true, source, presets: [], audit: a });
   }
   return [...models.values()];
 }
@@ -170,7 +174,7 @@ function carsPanel(box, view) {
   f.range('power');
   f.range('weight');
   f.mine('car');
-  f.toggles(t('Only'), [[t('Favourites'), 'fav', 'fav:yes'], [t('Mods'), 'mod', 'mod:yes'], [t('Not launched yet'), 'driven', 'driven:0'],
+  f.toggles(t('Only'), [[t('Favourites'), 'fav', 'fav:yes'], [t('Mods'), 'mod', 'mod:yes'], [t('Converted from AC'), 'converted', 'converted:yes'], [t('Not launched yet'), 'driven', 'driven:0'],
     ...(view.picking ? [] : [[t('Broken'), 'broken', 'broken:yes']])]);
   f.example(t('brand:bmw power>400 drive:rwd #gt3'));
 }
@@ -247,7 +251,8 @@ function carDetail(m, box, view) {
     return b;
   };
   if (m.brand) sub.append(link(m.brand, 'brand', 'brand:' + Query.quote(m.brand)));
-  sub.append(link(t(m.mod ? 'Mod' : 'From the game'), 'mod', 'mod:' + (m.mod ? 'yes' : 'no')));
+  if (m.source) sub.append(link(t('Converted from AC'), 'converted', 'converted:yes'));
+  else sub.append(link(t(m.mod ? 'Mod' : 'From the game'), 'mod', 'mod:' + (m.mod ? 'yes' : 'no')));
   if (launches.counts) sub.append(el('span', null, esc(launches.text(carKey(m)))));
   body.append(sub);
 
@@ -351,6 +356,7 @@ function carDetail(m, box, view) {
     const state = (there, ok) => t(!there ? 'not there' : ok ? 'complete' : 'incomplete');
     fold(t('Mod files'), a.size_mb ? fmtSize(a.size_mb) : '', inn => {
       inn.append(kvList([[t('File'), a.name + '.kspkg'], [t('Size'), a.size_mb ? fmtSize(a.size_mb) : t('no data')],
+        ...(m.source ? [[t('Car in AC'), m.source]] : []),
         [t('In the game'), state(a.client, a.client_ok)], [t('On your server'), state(a.server, a.server_ok)]]));
     });
   }
@@ -492,9 +498,18 @@ function carsList(items) {
     count: (n, all) => (n === all ? (n === 1 ? t('1 car') : t('{n} cars', { n: fmtNum(n) })) : t('{n} of {total}', { n: fmtNum(n), total: t('{n} cars', { n: fmtNum(all) }) })),
     views: () => {
       const bad = items().filter(carIssue).length;
-      return [...readyViews(), ...(bad ? [{ name: t('Broken'), q: 'broken:yes', n: bad }] : [])];
+      return [...carViews(items()), ...(bad ? [{ name: t('Broken'), q: 'broken:yes', n: bad }] : [])];
     },
   };
+}
+/* The views to start from: converted cars are mods too, so each has its own
+   only when there are both. */
+function carViews(all) {
+  const made = all.filter(m => m.source).length;
+  if (!made) return readyViews();
+  const mixed = all.some(m => m.mod && !m.source);
+  return readyViews().flatMap(v => (v.q !== 'mod:yes' ? [v]
+    : [{ name: t('Converted'), q: 'converted:yes' }, ...(mixed ? [{ name: v.name, q: 'mod:yes converted:no' }] : [])]));
 }
 const carPlain = m => [m.name, m.brand, m.model, ...(carGet(m, 'tag') || []), ...m.presets.map(x => x.variant || '')].join(' ');
 

@@ -219,6 +219,7 @@ fn cars_uncached() -> Value {
         None => return json!({"error": "cannot read cars.json", "cars": []}),
     };
     let declared = mods::car_names();
+    let sources: HashMap<String, String> = mods::converted().into_iter().rev().map(|(_, id, src)| (id, src)).collect();
     let table = carsmap::table(false);
     let presets = table.get("presets").and_then(|p| p.as_object()).cloned().unwrap_or_default();
     let variants = table.get("variants").and_then(|p| p.as_object()).cloned().unwrap_or_default();
@@ -257,7 +258,8 @@ fn cars_uncached() -> Value {
     let mut out: Vec<Map<String, Value>> = vec![];
     for c in &raw {
         let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let is_kunos = mech.is_match(&name);
+        // (a converted car's preset is named like the game's own)
+        let is_kunos = mech.is_match(&name) && !sources.contains_key(&name);
         let model = preset_model(&name);
         let label = if let Some(l) = declared.get(&name) {
             l.as_str().unwrap_or("").to_string()
@@ -278,6 +280,7 @@ fn cars_uncached() -> Value {
         row.insert("brand".into(), json!(brand(full)));
         row.insert("kunos".into(), json!(is_kunos));
         row.insert("mod".into(), json!(!is_kunos));
+        row.insert("converted_from".into(), json!(sources.get(&name)));
         out.push(row);
     }
     // cars shipped only by an installed mod are not in cars.json at all
@@ -296,6 +299,7 @@ fn cars_uncached() -> Value {
         row.insert("mod".into(), json!(true));
         row.insert("named".into(), json!(true));
         row.insert("from_mod".into(), json!(true));
+        row.insert("converted_from".into(), json!(sources.get(cid)));
         out.push(row);
     }
     // disambiguate only rows that actually share a car

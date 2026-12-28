@@ -131,7 +131,8 @@ fn installed_scan(which: &str, d: &str) -> Value {
                             _ => name.clone(),
                         };
                         cars.push(json!({"id": name, "label": label,
-                                         "pi": c.get("performance_indicator").cloned().unwrap_or(Value::Null)}));
+                                         "pi": c.get("performance_indicator").cloned().unwrap_or(Value::Null),
+                                         "source": c.get("aceconv_source").cloned().unwrap_or(Value::Null)}));
                     }
                 }
                 None => err = json!("unreadable .json"),
@@ -258,6 +259,22 @@ pub fn car_names() -> Map<String, Value> {
     names
 }
 
+/// (mod, preset id, AC1 folder) of every installed car the converter made:
+/// it writes the folder into the car's .json. Your game's mods come first.
+pub fn converted() -> Vec<(String, String, String)> {
+    let (packaged, l) = listings();
+    let mut out = vec![];
+    for m in l.iter().rev().flatten() {
+        let Some(n) = m["name"].as_str().filter(|n| packaged.contains(*n)) else { continue };
+        for c in m["cars"].as_array().into_iter().flatten() {
+            if let (Some(id), Some(src)) = (c["id"].as_str(), c["source"].as_str().filter(|s| !s.is_empty())) {
+                out.push((n.to_string(), id.to_string(), src.to_string()));
+            }
+        }
+    }
+    out
+}
+
 /// preset id -> the mod folder (== car id) that ships it.
 pub fn car_models() -> Map<String, Value> {
     let (packaged, l) = listings();
@@ -276,4 +293,25 @@ pub fn car_models() -> Map<String, Value> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The converter names the AC1 folder in a car's .json: that is how a
+    /// converted car is told from any other mod.
+    #[test]
+    fn a_converted_car_names_its_source() {
+        let d = std::env::temp_dir().join(format!("acecm-src-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for (n, extra) in [("ks_a_1", r#","aceconv_source":"ks_ferrari_f138""#), ("ks_b_2", "")] {
+            std::fs::write(d.join(format!("{n}.kspkg")), b"x").unwrap();
+            std::fs::write(d.join(format!("{n}.json")), format!(r#"{{"cars":[{{"name":"preset_{n}_mech_1","display_name":"X"{extra}}}]}}"#)).unwrap();
+        }
+        let v = installed_scan("client", &d.to_string_lossy());
+        assert_eq!(v["mods"][0]["cars"][0]["source"], "ks_ferrari_f138");
+        assert!(v["mods"][1]["cars"][0]["source"].is_null());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

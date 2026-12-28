@@ -382,11 +382,12 @@ function libraryView(host, cfg) {
     };
   }
 
+  const kindOf = x => (cfg.get(x, 'converted') ? 'converted' : 'mod');
   function build() {
     const all = cfg.items();
     const s = sort();
     order = all.filter(Query.matcher(full(), cfg.schema, cfg.get, cfg.plain)).sort(compare(s));
-    onlyMods = order.length > 0 && order.every(x => cfg.get(x, 'mod'));
+    onlyMods = order.length > 0 && order.every(x => cfg.get(x, 'mod') && kindOf(x) === kindOf(order[0]));
     rows = [];
     byId = new Map();
     let y = 0, g = null, gr = null;
@@ -436,7 +437,7 @@ function libraryView(host, cfg) {
     kv.textContent = val == null ? t('no data') : val;
     kv.classList.toggle('no', val == null);
     // (not when the list is of mods and nothing else)
-    n.querySelector('.md').textContent = cfg.get(item, 'mod') && !onlyMods ? t('mod') : '';
+    n.querySelector('.md').textContent = cfg.get(item, 'mod') && !onlyMods ? t(kindOf(item)) : '';
     const issue = cfg.issue && cfg.issue(item);
     const nm = n.querySelector('.nm');
     const label = cfg.rowName ? cfg.rowName(item, !!s.group) : esc(cfg.name(item));

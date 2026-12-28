@@ -492,6 +492,16 @@ pub(crate) fn last_of(h: &Map<String, Value>, key: &str, kind: &str) -> Value {
     e
 }
 
+/// A converted car this ACECM has no record of (another edition, another PC
+/// or a cleared history made it), by the AC1 folder its own .json names.
+fn found_car(have: &[(String, String, String)], folder: &str) -> Value {
+    let Some((id, ..)) = have.iter().find(|(_, _, src)| src.eq_ignore_ascii_case(folder)) else { return Value::Null };
+    let installed = in_game("cars", id);
+    let at = installed.first().and_then(|i| std::fs::metadata(i["path"].as_str()?).ok()?.modified().ok())
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs());
+    if installed.is_empty() { Value::Null } else { json!({"ok": true, "found": true, "id": id, "at": at, "installed": installed}) }
+}
+
 fn save_history(h: &Map<String, Value>) {
     let p = history_path();
     let _ = std::fs::create_dir_all(p.parent().unwrap_or(Path::new(".")));
@@ -534,9 +544,11 @@ pub(crate) fn taken(kind: &str, key: &str, id: &str, body: &Value) -> Option<Val
     }
     // whoever converted under it last has it
     let h = history();
+    let made = if kind == "cars" { mods::converted() } else { vec![] };
     let owner = h.iter().filter(|(k, e)| k.starts_with("track:") == (kind == "tracks") && e["id"].as_str().is_some_and(|i| i.eq_ignore_ascii_case(id)))
-        .max_by_key(|(_, e)| e["at"].as_u64().unwrap_or(0)).map(|(k, _)| k.as_str());
-    if owner == Some(key) {
+        .max_by_key(|(_, e)| e["at"].as_u64().unwrap_or(0)).map(|(k, _)| k.as_str())
+        .or_else(|| made.iter().find(|(i, ..)| i.eq_ignore_ascii_case(id)).map(|(.., src)| src.as_str()));
+    if owner.is_some_and(|o| o.eq_ignore_ascii_case(key)) {
         return None;
     }
     let what = if kind == "tracks" { "track" } else { "car" };
@@ -1283,6 +1295,7 @@ pub fn cars() -> Value {
         return json!({"ok": false, "error": format!("No Assetto Corsa cars folder at {}", root.display()), "cars": []});
     }
     let hist = history();
+    let made = mods::converted();
     let mut out = Vec::new();
     for (p, base) in entries_of(cands, &CAR_CACHE, car_entry) {
         let folder = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1292,7 +1305,14 @@ pub fn cars() -> Value {
         if !p.starts_with(&root) {
             c.insert("from".into(), json!(p.parent().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default()));
         }
-        c.insert("last".into(), last_of(&hist, &folder, "cars"));
+        let mut last = last_of(&hist, &folder, "cars");
+        if last["installed"].as_array().is_none_or(|i| i.is_empty()) {
+            let found = found_car(&made, &folder);
+            if !found.is_null() {
+                last = found;
+            }
+        }
+        c.insert("last".into(), last);
         out.push(c);
     }
     locks_flush();
@@ -1300,7 +1320,9 @@ pub fn cars() -> Value {
     let ids = default_ids("cars", &folders);
     let mut list: Vec<Value> = out.into_iter().map(|mut c| {
         let f = c["folder"].as_str().unwrap_or("").to_string();
-        let id = history_id(&hist, &f, "cars").or_else(|| ids.get(&f).cloned()).unwrap_or_default();
+        // (one found in the game keeps its id: converting again replaces it)
+        let here = c["last"]["id"].as_str().filter(|i| c["last"]["found"] == true && valid_id("cars", i)).map(String::from);
+        let id = here.or_else(|| history_id(&hist, &f, "cars")).or_else(|| ids.get(&f).cloned()).unwrap_or_default();
         c.insert("id".into(), json!(id));
         Value::Object(c)
     }).collect();
