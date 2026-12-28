@@ -51,9 +51,9 @@ function adminToken() {
   } catch (e) { return ''; }
 }
 function askForToken() {
-  const t = prompt('This ACECM is managed remotely. Paste its admin token:');
-  if (!t) return false;
-  try { localStorage.setItem(TOKEN_KEY, t.trim()); } catch (e) {}
+  const tok = prompt(t('This ACECM is managed remotely. Paste its admin token:'));
+  if (!tok) return false;
+  try { localStorage.setItem(TOKEN_KEY, tok.trim()); } catch (e) {}
   return true;
 }
 /* quiet: an error is the caller's to show (or to live without). */
@@ -77,9 +77,9 @@ async function api(path, body, how) {
     if (j && j.error && !j.confirm && !j.measuring && !(how && how.quiet)) toast(j.error, true);
     return j;
   } catch (e) {
-    const msg = (e && e.name === 'AbortError')
-      ? (path + ' timed out') : String(e && e.message || e);
-    return { error: msg };
+    const late = !!(e && e.name === 'AbortError');
+    const msg = late ? t('{path} timed out', { path }) : String(e && e.message || e);
+    return { error: msg, timeout: late };
   } finally {
     clearTimeout(timer);
   }
@@ -288,13 +288,13 @@ function updatePopup(ver) {
 let _updBusy = false;
 async function installUpdate(ver) {
   if (_updBusy) return;
-  if (!await ask(`Download and install ACECM ${ver}? It is checked against the release signature first, then ACECM restarts.`, 'Update')) return;
+  if (!await ask(t('Download and install ACECM {v}? It is checked against the release signature first, then ACECM restarts.', { v: ver }), t('Update'))) return;
   _updBusy = true;
-  toast('Downloading ACECM ' + ver + '…');
+  toast(t('Downloading ACECM {v}…', { v: ver }));
   const r = await apiLong('update/apply', {});
   _updBusy = false;
-  if (!r.ok) { toast(r.error || 'Update failed', true); return; }
-  toast('Installed - restarting');
+  if (!r.ok) { toast(r.error || t('Update failed'), true); return; }
+  toast(t('Installed - restarting'));
   await api('app/restart', {});
 }
 
@@ -430,7 +430,7 @@ function paintActivity(s) {
         ev.stopPropagation();
         a.disabled = true;
         const r = await api(c.action[1], {});
-        toast(r.ok ? t('Lobby proxy started') : (r.error || 'failed'), !r.ok);
+        toast(r.ok ? t('Lobby proxy started') : (r.error || t('Failed')), !r.ok);
         liveKick();
       };
       b.append(a);

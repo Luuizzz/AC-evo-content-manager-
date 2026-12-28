@@ -1,17 +1,17 @@
 /* ACECM UI - drive. One of the ordered classic scripts listed in
    index.html; they share one global scope (see 01-core.js). */
 /* --------------------------------------------------------------- drive -- */
-/* Content Manager's home: pick car + track + mode, then Drive walks the
-   client into a dedicated session. EVO has no -car/-track launch flags. */
+/* The first page: a car, a track, a session and the button that starts it,
+   with what was saved (04c-combos.js) and driven one click away. EVO has no
+   -car/-track launch flags: Drive walks the client into the session. */
 /* ⚠ The live Drive selection, kept across rebuilds of the page.
    drivePage() reconstructs `sel` from the SAVED pick, and the pick is only
    written when you press Drive/Join - so anything chosen and not yet started
-   (sub-mode, server, car) was discarded whenever the page rebuilt itself,
-   which it does after a capture finishes. That read as the app "jumping back
-   to singleplayer and forgetting the car". */
+   was discarded whenever the page rebuilt itself, which it does after a
+   capture finishes or when you go to Cars and back. */
 let _driveSel = null;
 let driveFilter = {
-  car: '', track: '', server: '',
+  server: '',
   sort: 'players',
   mode: '',          // '' every server, 'roam' free roam only, 'race' the rest
   hideFull: true,
@@ -34,6 +34,31 @@ function driveAgain() {
   if (_wanted === 'online') onlinePage();
   else if (_wanted === 'drive') drivePage();
 }
+/* Go to Drive with this car or track chosen and the rest as it was. */
+function driveWith(part) {
+  _driveRoam = false;
+  _driveSel = { ...(_driveSel || {}), via: 'sp', roam: false, ...part };
+  go('drive');
+}
+/* A pick as the fields of `sel`. at: where the history says it went. */
+function pickToSel(pick, o) {
+  const put = {};
+  for (const k of PICK_KEYS) if (pick[k] !== undefined && pick[k] !== null) put[k] = pick[k];
+  delete put.fr_place;
+  const via = ['server', 'local', 'roam'].includes(pick.via) ? pick.via : 'sp';
+  Object.assign(put, { via, fr_start: pick.fr_place || '', fr_map: pick.fr_map || '', custom_track: pick.custom_track || '', password: '',
+    combo: (o && o.combo) || '', ask: { at: (o && o.at) || (pick.track ? { track: pick.track, layout: pick.layout } : null) } });
+  if (via === 'roam') put.roamVia = 'roam';
+  else if (via !== 'sp') Object.assign(put, { onlineVia: via, favTab: false });
+  return put;
+}
+/* Open the page a pick belongs to, with it chosen. */
+function openPick(put) {
+  const on = put.via === 'server' || put.via === 'local';
+  if (!on) _driveRoam = put.via === 'roam';
+  _driveSel = { ...(_driveSel || {}), ...put, roam: put.via === 'roam' };
+  go(on ? 'online' : 'drive');
+}
 // the last tab of Drive (Single player or Free roam), kept while in Online
 let _driveRoam = null;
 
@@ -47,6 +72,7 @@ async function driveScreen(online) {
      survived a build. Anything a paint function touches belongs up here. */
   // Refresh-list button, when the Public servers sub-mode has built one.
   let pullBtn = null;
+  let carMap = null, carMapOf = null;
   // set once the Online panel exists; paintModeBar runs before it does
   let _onlReady = false;
   // bumped whenever something changes what the car LOOKS like
@@ -74,18 +100,16 @@ async function driveScreen(online) {
   const p = $('#page');
   p.innerHTML = '';
 
-  const viaBar = el('div', 'drive-via');
-  const wrap = el('div', 'drive');
+  const wrap = el('div', 'drive dnow');
   const carCol = el('div', 'card drive-col');
   const trkCol = el('div', 'card drive-col');
   const goCol = el('div', 'card drive-col drive-go');
-  // Car and Track stack in one left column. As three equal columns they each
-  // held a single row while owning two-thirds of the width, so the page was
-  // mostly empty space with the session settings squeezed into the rest.
   const leftCol = el('div', 'drive-left');
-  leftCol.append(carCol, trkCol);
+  const tiles = el('div', 'drive-tiles');
+  tiles.append(carCol, trkCol);
+  leftCol.append(tiles);
   wrap.append(leftCol, goCol);
-  p.append(viaBar, wrap);
+  p.append(wrap);
 
   const sel = {
     /* ⚠ 'local' is a real sub-mode (Online > My servers). The old ternary
@@ -128,27 +152,15 @@ async function driveScreen(online) {
     time_mult: pick.time_mult ?? 1,
     starting_position: pick.starting_position ?? 0,
   };
-  /* ⚠ Carry the LIVE selection over a rebuild. The saved pick is only
-     written on Drive/Join, so without this everything chosen since then was
-     silently reverted whenever the page rebuilt - which it does on its own
-     after a capture finishes. Only the fields the user actually picks are
-     carried; everything else comes fresh from the server, so a rebuild still
-     picks up new content and new servers.
-     ⚠ Same object identity afterwards (Object.assign into `sel`, and `sel`
-     stays the holder), because every paint closure below captures `sel`. */
+  /* ⚠ Carry the LIVE selection over a rebuild: the saved pick is only written
+     on Drive/Join. The same object afterwards (`sel` stays the holder),
+     because every paint closure below captures `sel`. */
   if (_driveSel) {
-    for (const k of ['via', 'onlineVia', 'server_id', 'local_id', 'server_ip',
-                     'server_tcp_port', 'server_udp_port', 'password', 'car',
-                     'livery', 'track_index', 'custom_track', 'game_mode',
-                     'favTab', 'roam', 'roamVia', 'fr_start', 'fr_traffic',
-                     'fr_traffic_mode', 'fr_experience', 'fr_collisions']) {
-      if (_driveSel[k] !== undefined && _driveSel[k] !== '' &&
-          _driveSel[k] !== null) sel[k] = _driveSel[k];
-    }
-    if (_driveSel.fr_map !== undefined) sel.fr_map = _driveSel.fr_map;
-    // ('' is a choice too: one of the game's own tracks)
+    for (const [k, v] of Object.entries(_driveSel)) if (v !== undefined && v !== null) sel[k] = v;
+    // (a number without a name: one of the game's own tracks)
     if (_driveSel.track_index !== undefined) sel.custom_track = _driveSel.custom_track || '';
   }
+  settlePick();
   if (_driveRoam === null) _driveRoam = !!sel.roam;
   if (!sel.onlineVia) sel.onlineVia = !sel.roam && sel.via === 'local' ? 'local' : 'server';
   if (online) {
@@ -184,7 +196,6 @@ async function driveScreen(online) {
 
   // ⚠ looked up by id: the server list asks for the name of every car of
   // every server, 35,000 times per repaint
-  let carMap = null, carMapOf = null;
   function carOf(id) {
     if (carMapOf !== d.cars) {
       carMapOf = d.cars;
@@ -196,6 +207,18 @@ async function driveScreen(online) {
   /* The track Drive will start. ⚠ A map goes by its name, as in the backend:
      the numbers move when a track is added, and shown by its number the page
      named another track than the one that started. */
+  /* What a combination or a past launch points to may be gone: then nothing is
+     chosen, which is better than starting with something else. */
+  function settlePick() {
+    if (!sel.ask) return;
+    const at = sel.ask.at;
+    delete sel.ask;
+    if (sel.car && (d.cars || []).length && !carOf(sel.car)) sel.car = '';
+    if (sel.via !== 'sp') return;
+    const x = pickTrack(sel, d.tracks || [], at);
+    if (x) { sel.track_index = x.index; sel.custom_track = x.custom_track || ''; }
+    else if ((d.tracks || []).length) { sel.track_index = -1; sel.custom_track = ''; }
+  }
   function pickedTrack() {
     return (d.tracks || []).find(t => sel.custom_track
       ? t.custom_track === sel.custom_track : t.index === sel.track_index) || null;
@@ -279,17 +302,11 @@ async function driveScreen(online) {
     return bit;
   }
 
-  /* Two top-level modes, not five buttons in a row. "Single player" and
-     "Online" are the actual decision; which KIND of online (your own server
-     vs the public list) is a second, smaller choice that only appears once
-     you are online. The old bar put all three modes plus "Full browser" and
-     "Refresh list" on one line, so the first thing the page asked you was a
-     five-way question where only two answers were top-level.
-     Online remembers the sub-mode you last used, so nothing moves under you. */
+  /* Single player and Free roam are the tabs of Drive; whose server it is, a
+     tab inside the Online panel, which remembers the last one used. */
   const ONLINE = ['local', 'server'];
 
-  const modeRow = el('div', 'seg');
-  const subRow = el('div', 'row subrow');
+  const modeRow = el('nav', 'tabs');
 
   function setVia(v) {
     sel.via = v;
@@ -309,7 +326,6 @@ async function driveScreen(online) {
   }
   function paintModeBar() {
     modeRow.innerHTML = '';
-    subRow.innerHTML = '';
     if (!online) [['sp', tt('Single player')], ['roam', tt('Free roam')]].forEach(([v, lab]) => {
       const on = v === (sel.roam ? 'roam' : 'sp');
       const b = el('button', on ? 'on' : '', lab);
@@ -318,202 +334,145 @@ async function driveScreen(online) {
         sel.roam = _driveRoam = v === 'roam';
         if (sel.roam) sel.favTab = false;
         sel.via = v === 'sp' ? 'sp' : (sel.roamVia || 'server');
-        trkSearch.value = driveFilter[searchKey()];
         setVia(sel.via);
       };
       modeRow.append(b);
     });
     // the online sub-modes are tabs inside the Online panel (paintOnlTabs)
-    subRow.style.display = 'none';
     if (_onlReady) paintOnlTabs();
   }
-  viaBar.hidden = online;
-  viaBar.append(modeRow, subRow);
+  if (!online) pageTabs(modeRow, 'drive');
   paintModeBar();
 
   carCol.append(el('h2', null, tt('Car')));
   const carHead = el('div', 'drive-pick');
-  const carSearch = el('input');
-  carSearch.type = 'search';
-  carSearch.placeholder = tt('Filter cars…');
-  carSearch.value = driveFilter.car;
-  const carList = el('div', 'list drive-list');
-  const specsBox = el('div', 'car-specs');
-  const liveryBox = el('div');
-  liveryBox.style.marginTop = '10px';
-  // ⚠ Directly under the SELECTED car, not after the list. The list is a
-  // tall scrolling box of ~100 rows, so anything appended after it sits
-  // below the fold and is invisible in normal use - which is exactly how
-  // it was reported: "where do i pick the livery?"
-  // ⚠ The search box and the list are built here but live in the picker
-  // dialog. They stay in the DOM (hidden) rather than being created on
-  // demand, because paintCars/paintTracks repaint them whether the dialog is
-  // open or not - building them lazily would mean painting into nothing.
-  carSearch.style.display = 'none';
-  carList.style.display = 'none';
-  carCol.append(carHead, specsBox, liveryBox, carSearch, carList);
+  const variantBox = el('div', 'dp-sel');
+  const liveryBox = el('div', 'dp-sel');
+  const carCtl = el('div', 'dp-ctl');
+  carCtl.append(variantBox, liveryBox);
+  const carLock = lockButton('lockCar', tt('Keep this car when drawing'));
+  carCol.append(carHead, carCtl, carLock);
+
+  function lockButton(what, label) {
+    const b = el('button', 'icon dp-lock');
+    const paint = () => {
+      b.innerHTML = icon(surprise[what] ? ICON.lock : ICON.unlock, 15);
+      b.classList.toggle('on', surprise[what]);
+      b.setAttribute('aria-pressed', String(surprise[what]));
+      b.title = label;
+      b.setAttribute('aria-label', label);
+    };
+    b.onclick = () => { surprise[what] = !surprise[what]; paint(); paintLuck(); };
+    paint();
+    return b;
+  }
+
+  /* The headline numbers of the car, in the line under its name. ⚠ A figure
+     that is not from the trim's own sheet (nearly every mod) carries a "~". */
+  let specLine = { car: '', text: '' };
+  async function drawSpecs(carId) {
+    specLine = { car: carId, text: '' };
+    if (!carId) return;
+    const r = await api('car/specs?preset=' + encodeURIComponent(carId), null, { quiet: true });
+    if (specLine.car !== carId) return;
+    const sp = (r && r.specs) || {};
+    specLine.text = ['power', 'weight', 'accel', 'drive'].map(k => {
+      const v = specValue(sp, k);
+      return v === undefined ? '' : k === 'drive' ? v : carNum(k, v, specGuess(sp, k));
+    }).filter(Boolean).join(' · ');
+    paintSub();
+  }
+  function carSub() {
+    const c = carOf(sel.car);
+    return !c ? '' : specLine.car === sel.car && specLine.text ? specLine.text : c.brand || '';
+  }
+  function paintSub() {
+    const n = carHead.querySelector('.dp-sub');
+    if (n) { n.textContent = carSub(); n.title = n.textContent; }
+  }
+  /* The versions of the car that may be driven where one is going. */
+  function paintVariants() {
+    variantBox.innerHTML = '';
+    const c = carOf(sel.car), allow = allowedCars();
+    const all = c ? (d.cars || []).filter(x => (x.model || x.id) === (c.model || c.id) && (!allow || carAllowed(x, allow))) : [];
+    variantBox.hidden = all.length < 2;
+    if (variantBox.hidden) return;
+    const s = el('select');
+    s.title = tt('Version');
+    s.setAttribute('aria-label', tt('Version'));
+    all.forEach(x => { const o = el('option', null, esc(x.variant || x.label)); o.value = x.id; o.selected = x.id === sel.car; s.append(o); });
+    s.onchange = () => { sel.car = s.value; paintSelected(); };
+    variantBox.append(s);
+  }
 
   /* ---- livery -----------------------------------------------------------
      Colours come from the CAR's own design, never from the brand's folder:
      the brand list is a superset, and writing a colour the car does not offer
-     crashes the game on load. Everything here is wrapped, because this column
-     is the main screen and a fault in a nice-to-have must not take it down. */
-  /* Headline numbers for the selected car, read from the game's own physics
-     files (see carspecs.py). Power is DERIVED from the engine's torque curve
-     and its boost, so it is close but not a manufacturer figure; top speed is
-     the AI's hint and ignores a real limiter - both are labelled as such
-     rather than presented as exact. A car we have nothing for (a mod, whose
-     files live in its own package) simply shows no strip. */
-  async function drawSpecs(carId) {
-    specsBox.innerHTML = '';
-    if (!carId) return;
-    let sp = {};
-    try {
-      const r = await api('car/specs?preset=' + encodeURIComponent(carId));
-      sp = (r && r.specs) || {};
-    } catch (e) { return; }
-    if (!Object.keys(sp).length) return;
-    const bits = [];
-    /* ⚠ `exact` means these came from the TRIM's own spec sheet in the game
-       files, so they need no hedging. Only a car with no sheet (nearly every
-       mod) falls back to numbers derived from the torque curve, and those
-       keep the "~" and say so. */
-    const exact = !!sp.exact;
-    if (sp.power_hp) bits.push([tt('Power'), (exact ? '' : '~') + fmtNum(sp.power_hp) + ' ' + tt('hp'),
-      exact ? tt('The game\'s own figure for this trim')
-        : tt('approximate, from the torque curve')]);
-    if (sp.mass_kg) bits.push([tt('Weight'), fmtNum(sp.mass_kg) + ' kg', '']);
-    if (sp.accel_s) bits.push([tt('0–100 km/h'), fmtNum(sp.accel_s, 1) + ' s', '']);
-    // ⚠ Spell the unit out. "PWR/WT 588 hp/t" reads as jargon and the number
-    // looks wrong beside "382 hp" until you know it is scaled to a tonne.
-    // "PER TONNE 588 hp" says what it is without needing the abbreviation.
-    if (sp.hp_per_tonne) bits.push([tt('Per tonne'), fmtNum(sp.hp_per_tonne) + ' ' + tt('hp'), tt('Power to weight')]);
-    if (sp.top_speed_kmh) {
-      bits.push([tt('Top speed'), sp.top_speed_kmh + ' km/h',
-        tt('The game\'s own figure for this trim')]);
-    } else if (sp.top_speed_kmh_est) {
-      bits.push([tt('Top speed'), '~' + sp.top_speed_kmh_est,
-        tt('The AI\'s estimate, in km/h - it ignores a manufacturer limiter')]);
-    }
-    if (sp.drive) bits.push([tt('Drivetrain'), sp.drive, '']);
-    if (sp.gears) bits.push([tt('Gears'), String(sp.gears), '']);
-    if (sp.redline_rpm) bits.push([tt('Redline'), fmtNum(sp.redline_rpm) + ' rpm', '']);
-    bits.forEach(([k, v, tip]) => {
-      const c = el('span', 'spec');
-      c.innerHTML = `<b>${esc(k)}</b>${esc(v)}`;
-      if (tip) c.title = tip;
-      specsBox.append(c);
-    });
-  }
-
+     crashes the game on load. */
   async function drawLivery(carId) {
     liveryBox.innerHTML = '';
+    liveryBox.hidden = true;
     if (!carId) return;
-    try {
-      const g = await api('livery');
-      // the garage is keyed by MODEL; the picker's id is a preset
-      const model = (((d.cars || []).find(c => c.id === carId)) || {}).model
-                    || carId;
-      const owned = ((g && g.cars) || []).find(c => c.model === model);
-      // ⚠ SAY SO rather than showing nothing. A livery belongs to an owned
-      // car, and only 9 of the 116 cars in this list are owned - so staying
-      // silent meant the picker looked missing for almost every car you
-      // clicked, which is exactly how it was reported.
-      if (!owned) {
-        /* ⚠ Offer the fix instead of only naming the problem. A livery is
-           stored per owned car, so this used to be a dead end for almost
-           every car in the list. ACECM can write the missing record from
-           the state the GAME itself ships for that car, which is what this
-           button does - for every car at once, not just this one. */
-        const why = el('div', 'livery-head livery-none');
-        why.textContent = tt('No colours to choose: this car has no garage record');
-        const fix = el('button', 'sm', tt('Add all cars to the garage'));
-        fix.style.marginTop = '6px';
-        fix.title = tt('Writes a garage record for every car that has none, using the game\'s own default for that car. Cars you already own are left untouched.');
-        fix.onclick = async ev => {
-          ev.stopPropagation();
-          fix.disabled = true;
-          const was = fix.textContent;
-          fix.textContent = tt('Adding…');
-          try {
-            const r = await api('livery/populate', {});
-            if (!r || !r.ok) {
-              toast((r && r.error) || tt('Could not add liveries'), true);
-              return;
-            }
-            toast(tt('Added {n} cars to the garage', { n: r.count }));
-            drawLivery(carId);
-          } finally {
-            fix.disabled = false;
-            fix.textContent = was;
-          }
-        };
-        liveryBox.append(why, fix);
-        return;
-      }
-      const info = await api('livery?model=' + encodeURIComponent(model));
-      const list = ((info && info.allowed) || {})['EXT SKIN'] || [];
-      const names = (info && info.names) || {};
-      if (!list.length) return;
-
-      /* ⚠ A real <select>, not a disclosure row. The expanding list put a
-         thirteen-item column under the car - and even collapsed it left a
-         line of its own plus the dead space the card reserved for it. The
-         colour is a one-line setting, so it looks like one. */
-      const short = p => (p.split('\\').pop() || p)
-        .replace(/\.oemmultilayercolor$/, '')
-        .replace(/^[a-z0-9]+_paint_/, '').replace(/_/g, ' ');
-      const cur = owned.slots['EXT SKIN'] || '';
-
-      const row = el('label', 'livery-row');
-      row.append(el('span', 'livery-lab', tt('Livery')));
-      const sel2 = el('select');
-      sel2.title = tt('Change this car’s colour');
-      list.forEach(pth => {
-        const o = document.createElement('option');
-        o.value = pth;
-        /* ⚠ The paint's OWN name first. Deriving a label from the filename
-           works for Kunos ("bmw_paint_blue_zandvoort" -> "blue zandvoort")
-           and fails for mods, whose files are ac1_paint_4 - the prefix strip
-           left a bare "4" in the dropdown. */
-        o.textContent = names[pth] || short(pth) || tt('(unnamed)');
-        if (pth === cur) o.selected = true;
-        sel2.append(o);
-      });
-      const note = el('span', 'tiny dim livery-note');
-      sel2.onchange = async () => {
-        const pth = sel2.value;
-        sel2.disabled = true;
-        note.textContent = tt('applying…');
-        const r = await api('livery/apply', {
-          file: owned.file, model: model, slot: 'EXT SKIN', color: pth,
-        });
-        sel2.disabled = false;
-        if (r && r.ok) {
-          note.textContent = tt('saved — applies next game start');
-          // the car is a different colour now: re-render this card's picture
-          thumbBust = Date.now();
-          paintSelected();
-        } else {
-          note.textContent = (r && r.error) || tt('Could not apply that colour');
-          if (r && r.error) toast(r.error, true);
-        }
+    const still = () => sel.car === carId;
+    const g = await api('livery', null, { quiet: true });
+    if (!still() || !g || g.error) return;
+    // the garage is keyed by MODEL; the pick's id is a preset
+    const model = (carOf(carId) || {}).model || carId;
+    const owned = (g.cars || []).find(c => c.model === model);
+    if (!owned) {
+      /* A livery is stored per owned car, and most cars are not owned. ACECM
+         can write the missing records, from the state the game ships. */
+      const b = el('button', 'ghost sm', esc(tt('Choose colour…')));
+      b.onclick = async () => {
+        if (!await ask(tt('This car has no garage record, so its colour cannot be chosen yet.\n\nACECM can write one for every car that has none, with the game\'s own default. The cars you already have are left as they are.'), tt('Add to the garage'))) return;
+        b.disabled = true;
+        b.textContent = tt('Adding…');
+        const r = await api('livery/populate', {});
+        if (r && r.ok) toast(tt('Added {n} cars to the garage', { n: r.count }));
+        drawLivery(carId);
       };
-      row.append(sel2, note);
-      liveryBox.append(row);
-    } catch (e) {
-      // never let this blank the Drive screen
-      console.warn('livery picker unavailable', e);
+      liveryBox.append(b);
+      liveryBox.hidden = false;
+      return;
     }
+    const info = await api('livery?model=' + encodeURIComponent(model), null, { quiet: true });
+    if (!still()) return;
+    const list = ((info && info.allowed) || {})['EXT SKIN'] || [], names = (info && info.names) || {};
+    if (!list.length) return;
+    // ⚠ the paint's OWN name first: a mod's files are ac1_paint_4
+    const short = f => (f.split('\\').pop() || f).replace(/\.oemmultilayercolor$/, '').replace(/^[a-z0-9]+_paint_/, '').replace(/_/g, ' ');
+    const cur = owned.slots['EXT SKIN'] || '';
+    const s = el('select');
+    s.title = tt('Change this car’s colour');
+    s.setAttribute('aria-label', tt('Livery'));
+    list.forEach(f => {
+      const o = el('option', null, esc(names[f] || short(f) || tt('(unnamed)')));
+      o.value = f;
+      o.selected = f === cur;
+      s.append(o);
+    });
+    let was = s.value;
+    s.onchange = async () => {
+      s.disabled = true;
+      const r = await api('livery/apply', { file: owned.file, model, slot: 'EXT SKIN', color: s.value });
+      s.disabled = false;
+      if (!r || !r.ok) { s.value = was; if (!r || !r.error) toast(tt('Could not apply that colour'), true); return; }
+      was = s.value;
+      toast(tt('Colour saved. You will see it the next time the game starts.'));
+      // the car is a different colour now: its picture is drawn again
+      thumbBust = Date.now();
+      paintSelected();
+    };
+    liveryBox.append(s);
+    liveryBox.hidden = false;
   }
 
   trkCol.append(el('h2', null, tt('Track')));
   const trkHead = el('div', 'drive-pick');
   const trkSearch = el('input');
   trkSearch.type = 'search';
-  trkSearch.placeholder = tt('Filter tracks…');
-  const searchKey = () => (sel.via === 'sp' ? 'track' : 'server');
-  trkSearch.value = driveFilter[searchKey()];
+  trkSearch.placeholder = tt('Filter name, track, car…');
+  trkSearch.value = driveFilter.server;
   const srvFilters = el('div', 'drive-srv-filters');
   srvFilters.style.display = 'none';
   const directBox = el('div', 'drive-direct');
@@ -533,7 +492,10 @@ async function driveScreen(online) {
      left the pane holding one button. */
   const srvBox = el('div', 'drive-srvbox');
   srvBox.append(directBox, trkSearch, srvFilters, trkList);
-  trkCol.append(trkHead, srvBox);
+  const layoutBox = el('div', 'dp-sel');
+  const trkCtl = el('div', 'dp-ctl');
+  trkCtl.append(layoutBox);
+  trkCol.append(trkHead, trkCtl, srvBox, lockButton('lockTrack', tt('Keep this track when drawing')));
 
   /* ---- direct connect + favourites --------------------------------------
      The captured list only exists after launching the game and opening
@@ -707,7 +669,9 @@ async function driveScreen(online) {
     };
     paneTabs.append(b);
   });
-  goCol.append(paneTabs, sessionPane, assistPane);
+  const goBody = el('div', 'go-body'), goFoot = el('div', 'go-foot');
+  goBody.append(sessionPane, assistPane);
+  goCol.append(paneTabs, goBody, goFoot);
   const mode = el('select');
   (d.game_modes || []).forEach(m => {
     const o = el('option', null, enumLabel(m));
@@ -728,9 +692,7 @@ async function driveScreen(online) {
      screen never writes, so a 0-100 slider here would be inventing a
      precision the save file cannot hold. */
   const grip = el('select');
-  [['OPTIMUM', tt('Optimum — rubbered in')],
-   ['FAST', tt('Fast — some rubber')],
-   ['GREEN', tt('Green — dusty, low grip')]].forEach(([v, lab]) => {
+  [['OPTIMUM', tt('Optimum')], ['FAST', tt('Fast')], ['GREEN', tt('Green')]].forEach(([v, lab]) => {
     const o = el('option', null, lab);
     o.value = v;
     if (v === sel.grip) o.selected = true;
@@ -743,6 +705,7 @@ async function driveScreen(online) {
     if (h === Number(sel.tod_hour)) o.selected = true;
     hour.append(o);
   }
+  grip.title = tt('Optimum: rubbered in. Fast: some rubber. Green: dusty, low grip.');
   const mkf = (label, node) => {
     const l = el('label', 'f');
     l.append(el('span', null, label), node);
@@ -773,6 +736,7 @@ async function driveScreen(online) {
                   mkf(tt('Time multiplier'), tmult), extras);
   sessionPane.append(sessGrid);
   const driveBtn = el('button', 'primary go-btn', tt('Drive'));
+  driveBtn.dataset.key = tt('Ctrl+Enter');
   // what the live feed said last: picking something else changes the button
   let lastJob = null;
   // a second click on the same server joins it. (Not ondblclick: the first
@@ -834,12 +798,10 @@ async function driveScreen(online) {
     sel.fr_place = frSel.value;
   }
   const SP_HINT = tt('Starts the session and opens the pit menu, where you can change the setup. An open game goes on from where it is.');
-  const hint = el('div', 'tiny dim',
-    SP_HINT);
   // the step checklist sits right under the button it reports on
   const stepsBox = el('div', 'jobsteps');
   stepsBox.hidden = true;
-  sessionPane.append(pwField, frField, driveBtn, evoBtn, stepsBox, st, hint);
+  goFoot.append(pwField, frField, driveBtn, evoBtn, stepsBox, st);
 
   /* ---- Online: ONE panel, laid out like any server browser -------------
      Tabs and tools across the top, the list filling the middle, and what
@@ -901,7 +863,10 @@ async function driveScreen(online) {
   /* Free roam alone: what the game's own free roam page offers. */
   const roamOpts = el('div', 'roam-opts');
   roamOpts.style.display = 'none';
-  {
+  const roamFields = el('div', 'roam-fields');
+  roamOpts.append(roamFields);
+  function paintRoamOpts() {
+    roamFields.innerHTML = '';
     const pickOne = (label, key, choices, num) => {
       const s = el('select');
       choices.forEach(([v, lab]) => {
@@ -913,7 +878,7 @@ async function driveScreen(online) {
       s.onchange = () => { sel[key] = num ? Number(s.value) : s.value; };
       const l = el('label', 'f');
       l.append(el('span', null, label), s);
-      roamOpts.append(l);
+      roamFields.append(l);
     };
     pickOne(tt('Time'), 'tod_hour', Array.from({ length: 24 }, (_, h) => [h, String(h).padStart(2, '0') + ':00']), true);
     pickOne(tt('Clock speed'), 'time_mult', [1, 2, 4, 6, 12, 24, 48].map(v => [v, v + '×']), true);
@@ -927,8 +892,9 @@ async function driveScreen(online) {
     cb.checked = sel.fr_collisions;
     cb.onchange = () => { sel.fr_collisions = cb.checked; };
     cl.append(cb, el('span', null, tt('Traffic can hit you')));
-    roamOpts.append(cl);
+    roamFields.append(cl);
   }
+  paintRoamOpts();
   /* The map: Eifel, or one of your own. Shown only when there is one. */
   const roamMaps = d.fr_maps || [];
   if (sel.fr_map && !roamMaps.some(m => m.name === sel.fr_map)) sel.fr_map = '';
@@ -1063,17 +1029,15 @@ async function driveScreen(online) {
     onl.style.display = on ? '' : 'none';
     const parts = [[trkSearch, slotSearch], [directBox, slotDirect],
                    [srvBox, onlBody], [stepsBox, onlBody],
-                   [trkHead, footSel], [favBtn, footSel], [carHead, footCar],
+                   [trkHead, footSel], [favBtn, footSel], [carHead, footCar], [variantBox, footCar],
                    [pwField, footGo], [frField, footGo], [assistBtn, footGo], [driveBtn, footGo], [evoBtn, footGo],
                    [st, onlFoot]];
     evoBtn.style.display = on && sel.via !== 'roam' ? '' : 'none';
     if (on) {
       parts.forEach(([n, into]) => borrow(n, into));
-      hint.style.display = 'none';
       paintOnlTabs();
     } else {
       parts.forEach(([n]) => giveBack(n));
-      hint.style.display = '';
     }
   }
   // ⚠ computed BEFORE the assists block is added: it selects direct-child
@@ -1124,7 +1088,6 @@ async function driveScreen(online) {
       };
       penBox.append(b);
     }
-    matchPaneHeights();
   }
 
   const wallBox = el('div', 'sp-pen');
@@ -1157,7 +1120,6 @@ async function driveScreen(online) {
       loadFreeroamWalls();
     };
     wallBox.append(b);
-    matchPaneHeights();
   }
 
   async function loadAssists() {
@@ -1223,14 +1185,8 @@ async function driveScreen(online) {
        above it, and it writes to content.kspkg rather than the profile. */
     loadSpPenalties();
     loadFreeroamWalls();
-    matchPaneHeights();
   }
 
-  /* ⚠ Both panes claim the same height, so switching Session <-> Assists does
-     not resize the card under them - that jump is what made the UI feel like
-     it morphed. Measured rather than a magic number in the CSS: the panes are
-     different heights on different windows, and a guessed value is wrong on
-     every window except the one it was guessed on. */
   /* ⚠ The grid's height is measured, never assumed. What sits above it is
      not a constant: the header can carry an attention banner, and the mode
      bar wraps to a second row in a narrow window - so every hard-coded
@@ -1257,7 +1213,6 @@ async function driveScreen(online) {
   if (typeof ResizeObserver === 'function') {
     const ro = new ResizeObserver(() => fitDrive());
     ['header', '#activity', '#attention'].forEach(q => { const n = $(q); if (n) ro.observe(n); });
-    ro.observe(viaBar);
     driveScreen._ro = ro;
   }
   if (!driveScreen._onResize) {
@@ -1267,18 +1222,6 @@ async function driveScreen(online) {
   driveScreen._fit = fitDrive;
   requestAnimationFrame(fitDrive);
 
-  function matchPaneHeights() {
-    sessionPane.style.minHeight = '';
-    assistPane.style.minHeight = '';
-    const hidden = assistPane.style.display === 'none';
-    if (hidden) { assistPane.style.visibility = 'hidden'; assistPane.style.display = ''; }
-    const h = Math.max(sessionPane.offsetHeight, assistPane.offsetHeight);
-    if (hidden) { assistPane.style.display = 'none'; assistPane.style.visibility = ''; }
-    if (h > 0) {
-      sessionPane.style.minHeight = h + 'px';
-      assistPane.style.minHeight = h + 'px';
-    }
-  }
   loadAssists();
 
   function numInp(key, min, max) {
@@ -1367,222 +1310,75 @@ async function driveScreen(online) {
     }
   }
 
-  /* The chosen car/track as a card that opens its picker.
-
-     ⚠ `open` is re-bound on EVERY paint. paintHead runs again whenever the
-     selection changes, so a handler attached once outside would be dropped
-     along with the innerHTML it was attached to - the card would open the
-     picker until you picked something, and then never again. */
-  function paintHead(box, imgSrc, title, sub, open, row) {
-    box.innerHTML = '';
+  /* The chosen car, track or server, as a picture and two lines. ⚠ `open` is
+     bound on EVERY paint, with the rest of it. */
+  function paintHead(box, imgSrc, title, sub, open) {
     const has = !!imgSrc && !/[?&](id|folder)=(&|$)/.test(imgSrc);
-    box.classList.toggle('row-pick', !!row);
-    box.classList.toggle('empty-pick', !has && !row);
-    if (has) {
-      const img = el('img');
-      img.alt = '';
-      img.src = imgSrc;
-      // a car with no render must not leave a broken-image glyph on the card
-      img.onerror = () => {
-        img.remove();
-        if (!row) box.classList.add('empty-pick');
-      };
-      box.append(img);
+    // (the same picture is left alone: made again it would blink)
+    let pic = box.querySelector('img');
+    if (!pic || box.dataset.pic !== imgSrc || !has) {
+      box.dataset.pic = imgSrc;
+      const none = () => el('div', 'dp-none', icon(box === carHead ? ICON.car : ICON.track, 44));
+      pic = has ? el('img') : none();
+      if (has) {
+        pic.alt = '';
+        pic.onerror = () => { const n = none(); pic.replaceWith(n); };
+        pic.src = imgSrc;
+      }
+      box.replaceChildren(pic);
     }
+    const old = box.querySelector('.dp-bar');
+    if (old) old.remove();
     const bar = el('div', 'dp-bar');
     const t = el('div', 'grow');
-    t.innerHTML = `<b>${esc(title || tt('Nothing selected'))}</b>`
-      + (sub ? `<div class="dp-sub">${esc(sub)}</div>` : '');
+    t.innerHTML = `<b>${esc(title || tt('Nothing selected'))}</b><div class="dp-sub">${esc(sub || '')}</div>`;
+    t.firstChild.title = title || '';
     bar.append(t);
     if (open) bar.append(el('span', 'dp-kebab', tt(has ? 'Change' : 'Choose')));
     box.append(bar);
     box.onclick = open || null;
     box.title = open ? tt('Click to choose') : '';
+    if (open) {
+      box.tabIndex = 0;
+      box.setAttribute('role', 'button');
+      box.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && !e.ctrlKey) { e.preventDefault(); open(); } };
+    } else {
+      box.removeAttribute('tabindex');
+      box.removeAttribute('role');
+      box.onkeydown = null;
+    }
   }
 
-  /* One picker, used by both columns. It does NOT rebuild the list: it moves
-     the existing search box and list into a dialog and puts them back on
-     close. That keeps every behaviour they already have - the variant
-     grouping, the server's allowed-cars filter, the incremental repaint -
-     instead of a second implementation that would drift from the first. */
-  function openPicker(title, search, list, extra, wide) {
-    const veil = el('div', 'pk-veil');
-    const box = el('div', 'pk-box' + (wide ? ' pk-wide' : ''));
-    const head = el('div', 'pk-head');
-    const h = el('h3', null, title);
-    const x = el('button', 'pk-x', '×');
-    const body = el('div', 'pk-body');
-
-    const home = list.parentNode;
-    const mark = document.createComment('picker');
-    home.insertBefore(mark, search);
-
-    // they sit hidden in the column between openings; the dialog is the only
-    // place they are meant to be seen
-    const wasSearch = search.style.display, wasList = list.style.display;
-    const wasExtra = extra ? extra.style.display : null;
-    search.style.display = '';
-    list.style.display = '';
-    if (extra) extra.style.display = '';
-    head.append(h, search, x);
-    if (extra) body.append(extra);
-    body.append(list);
-    box.append(head, body);
-    veil.append(box);
-    document.body.append(veil);
-    search.focus();
-
-    const close = () => {
-      // ⚠ put them back where they were, in order, or the next open finds
-      // them detached and the column is left empty.
-      // ⚠ The placeholder can itself be DETACHED by the time we close: the
-      // Drive poll repaints while the picker is open, and Online mode moves
-      // the server box between columns, either of which takes the comment
-      // node with it. Reading .parentNode blind threw here, which aborted
-      // close() and left the search box and list stranded inside a dialog
-      // that was already gone - the column then came back empty. Fall back
-      // to the container we borrowed them from.
-      const back = mark.parentNode || home;
-      const at = mark.parentNode ? mark : null;
-      back.insertBefore(search, at);
-      if (extra) back.insertBefore(extra, at);
-      back.insertBefore(list, at);
-      mark.remove();
-      search.style.display = wasSearch;
-      list.style.display = wasList;
-      // ⚠ Not the value captured when the picker OPENED - the mode may have
-      // changed while it was open, and restoring the old one is how the
-      // server filters ended up visible in Single player.
-      if (extra === srvFilters) {
-        srvFilters.style.display = sel.via === 'server' ? '' : 'none';
-      } else if (extra) {
-        extra.style.display = wasExtra;
-      }
-      veil.remove();
-      document.removeEventListener('keydown', onKey);
-    };
-    const onKey = e => { if (e.key === 'Escape') close(); };
-    document.addEventListener('keydown', onKey);
-    x.onclick = close;
-    veil.onclick = e => { if (e.target === veil) close(); };
-    /* Picking something is the point of the dialog - shut it afterwards.
-
-       ⚠ NOT keyed on row.dataset.id. Only the car rows set it; track and
-       server rows never did, so tracks selected but the dialog stayed open
-       and had to be dismissed by hand. The one row that must NOT close is a
-       car's variant expander, and that is the only row with a caret in it -
-       so ask about the caret rather than about an id that most rows lack.
-       Buttons inside a row (List in browser) stopPropagation, so they never
-       reach this. */
-    list.addEventListener('click', e => {
-      const row = e.target.closest && e.target.closest('.drive-row');
-      if (row && !row.querySelector('.drive-caret')) setTimeout(close, 0);
-    });
-    return close;
-  }
-
-  function paintCars() {
-    const q = (carSearch.value || '').toLowerCase();
-    driveFilter.car = carSearch.value;
+  /* The common list of cars, with only what may be driven where one is going. */
+  function carChoices() {
     const allow = allowedCars();
-    const allowKey = allow ? [...allow].sort().join('|') : '*';
-    if (carList.dataset.built !== '1' || carList.dataset.allow !== allowKey) {
-      carList.innerHTML = '';
-      carList.dataset.built = '1';
-      carList.dataset.allow = allowKey;
-      const pool = (d.cars || []).filter(c => !allow || carAllowed(c, allow));
-      if (!pool.length) {
-        carList.append(el('div', 'empty',
-          allow ? tt('No cars allowed on this server') : tt('No cars')));
-      } else {
-        /* ⚠ One row per CAR, not per preset. The AE86 ships four presets
-           and the Gr86 three, so a flat list repeated the same car name over
-           and over and buried the rest - 116 rows for 85 actual cars. A car
-           with variants expands to show them; a car with one is just a row. */
-        const groups = new Map();
-        pool.forEach(c => {
-          const key = c.model || c.id;
-          if (!groups.has(key)) groups.set(key, []);
-          groups.get(key).push(c);
-        });
-
-        const mkRow = (c, variant) => {
-          const r = el('div', 'drive-row' + (variant ? ' drive-variant' : '')
-                              + (c.id === sel.car ? ' on' : ''));
-          r.dataset.id = c.id;
-          r.dataset.blob = `${c.label} ${c.id} ${c.brand || ''}`.toLowerCase();
-          if (!variant) {
-            const img = el('img');
-            img.loading = 'lazy';
-            img.alt = '';
-            // ⚠ preset too: trims share a model folder, so id alone showed
-            // the same picture for every trim and never your livery.
-            img.src = 'api/thumb/car?small=1&id=' + encodeURIComponent(c.model || c.id)
-                    + '&preset=' + encodeURIComponent(c.id) + picV();
-            img.onerror = () => { img.style.visibility = 'hidden'; };
-            r.append(img);
-          }
-          const t = el('div', 'grow');
-          /* ⚠ Head rows name the CAR, variant rows name only the VARIANT.
-             The base cars ship up to four mechanical presets and every one of
-             them used to render as the same full label, so the list showed
-             "BMW M2 Coupe" twice with nothing but "_mech_1" / "_mech_2" to
-             tell them apart. The game names its own variants (Performance,
-             Weissach, Kouki, 450); base_label / variant come from it. */
-          const shown = variant ? (c.variant || c.label)
-                                : (c.base_label || c.label);
-          t.innerHTML = `<div class="name">${esc(shown)}</div>`
-            + `<div class="tiny dim">${esc(variant ? c.id : c.brand || c.id)}</div>`;
-          r.append(t);
-          if (c.mod) r.append(el('span', 'pill warn', 'mod'));
-          r.onclick = () => { sel.car = c.id; paintCars(); paintSelected(); };
-          return r;
-        };
-
-        groups.forEach(list => {
-          const first = list[0];
-          if (list.length === 1) {
-            carList.append(mkRow(first, false));
-            return;
-          }
-          const head = mkRow(first, false);
-          // the head row selects nothing on its own - it opens the variants
-          head.dataset.id = '';
-          head.onclick = null;
-          const count = el('span', 'drive-count', String(list.length));
-          const caret = el('span', 'drive-caret', '▸');
-          head.append(count, caret);
-          const kids = el('div', 'drive-kids');
-          list.forEach(c => kids.append(mkRow(c, true)));
-          // searching must still reach a variant, so match on any of them
-          head.dataset.blob = list
-            .map(c => `${c.label} ${c.id} ${c.brand || ''}`).join(' ')
-            .toLowerCase();
-          head.onclick = () => {
-            const open = kids.classList.toggle('on');
-            caret.textContent = open ? '▾' : '▸';
-          };
-          if (list.some(c => c.id === sel.car)) kids.classList.add('on');
-          carList.append(head, kids);
-        });
-      }
-    }
-    let vis = 0;
-    carList.querySelectorAll('.drive-row').forEach(r => {
-      const show = !q || (r.dataset.blob || '').includes(q);
-      r.style.display = show ? '' : 'none';
-      r.classList.toggle('on', r.dataset.id === sel.car);
-      if (show) vis++;
+    return carModels((d.cars || []).filter(c => !allow || carAllowed(c, allow)));
+  }
+  function pickCar() {
+    const list = carsData.list = carChoices();
+    const now = carOf(sel.car);
+    openPicker(tt('Choose a car'), {
+      ...carsList(() => list), id: 'pick-cars', now: now ? now.model || now.id : '',
+      empty: x => (list.length ? carsEmpty(x) : { title: allowedCars() ? tt('No cars allowed on this server') : tt('No cars') }),
+      open: m => chooseCar(m, true),
     });
-    let empty = carList.querySelector('.empty');
-    if (!vis && !empty) {
-      empty = el('div', 'empty', q ? tt('No matching cars') : tt('No cars'));
-      carList.append(empty);
-    } else if (empty && vis) {
-      empty.remove();
-    } else if (empty && !vis && q) {
-      empty.textContent = tt('No matching cars');
-    }
+  }
+  /* byText: a version named in the filter ("kouki") is the one that is meant. */
+  function chooseCar(m, byText) {
+    const text = byText ? Query.norm(libState('pick-cars').text).split(' ').filter(Boolean) : [];
+    const said = m.presets.find(x => x.variant && text.some(w => Query.norm(x.variant).includes(w)));
+    // (the same car again keeps its version)
+    const same = m.presets.find(x => x.id === sel.car);
+    driveScreen.now.setCar((said || same || m.presets.find(x => x.id === carsData.variant[m.model]) || m.presets[0]).id);
+  }
+  function pickTrackDialog() {
+    const list = tracksData.list = trackItems(d.tracks);
+    const now = pickedTrack();
+    openPicker(tt('Choose a track'), {
+      ...tracksList(() => list), id: 'pick-tracks', now: now ? trackItems([now])[0].key : '',
+      empty: x => (list.length ? tracksEmpty(x) : { title: d.tracks_error || tt('No tracks') }),
+      open: x => driveScreen.now.setTrack(x),
+    });
   }
 
   function ownTrack(s) {
@@ -1860,7 +1656,6 @@ async function driveScreen(online) {
         const allow = allowedCars();
         if (allow && sel.car && !allow.has(sel.car)) sel.car = '';
         paintServers();
-        paintCars();
         paintSelected();
         paintVia();
         fitDrive();
@@ -2005,7 +1800,6 @@ async function driveScreen(online) {
         if (allow && sel.car && !carAllowed(carOf(sel.car) || {id: sel.car}, allow))
           sel.car = '';
         paintLocal();
-        paintCars();
         paintSelected();
         paintVia();
       };
@@ -2019,59 +1813,6 @@ async function driveScreen(online) {
     if (sel.via === 'roam') { paintAlone(); return; }
     srvFilters.style.display = 'none';
     trkCol.querySelector('h2').textContent = tt('Track');
-    trkSearch.placeholder = tt('Filter tracks…');
-    const q = (trkSearch.value || '').toLowerCase();
-    driveFilter.track = trkSearch.value;
-    if (trkList.dataset.built !== 'tracks') {
-      trkList.innerHTML = '';
-      trkList.dataset.built = 'tracks';
-      const pool = d.tracks || [];
-      if (!pool.length) {
-        trkList.append(el('div', 'empty', d.tracks_error || tt('No tracks')));
-      } else {
-        pool.forEach(t => {
-          const r = el('div', 'drive-row');
-          r.dataset.index = String(t.index);
-          r.dataset.custom = t.custom_track || '';
-          r.dataset.blob = `${t.label} ${t.track} ${t.layout} ${t.name}`.toLowerCase();
-          const img = el('img');
-          img.loading = 'lazy';
-          img.alt = '';
-          img.src = 'api/thumb/track?small=1&folder=' + encodeURIComponent(t.track || '');
-          img.onerror = () => { img.style.visibility = 'hidden'; };
-          const cap = el('div', 'grow');
-          cap.innerHTML = `<div class="name">${esc(t.label || t.name)}</div>`
-            + `<div class="tiny dim">#${t.index} · ${esc(t.layout || '')}</div>`;
-          r.append(img, cap);
-          if (t.mod) r.append(el('span', 'pill warn', 'mod'));
-          r.onclick = () => {
-            sel.track_index = t.index;
-            sel.custom_track = t.custom_track || '';
-            paintTracks();
-            paintSelected();
-          };
-          trkList.append(r);
-        });
-      }
-    }
-    let vis = 0;
-    trkList.querySelectorAll('.drive-row').forEach(r => {
-      const show = !q || (r.dataset.blob || '').includes(q);
-      r.style.display = show ? '' : 'none';
-      const on = (sel.custom_track && r.dataset.custom === sel.custom_track)
-        || (!sel.custom_track && Number(r.dataset.index) === sel.track_index);
-      r.classList.toggle('on', on);
-      if (show) vis++;
-    });
-    let empty = trkList.querySelector('.empty');
-    if (!vis && !empty) {
-      empty = el('div', 'empty', q ? tt('No matching tracks') : (d.tracks_error || tt('No tracks')));
-      trkList.append(empty);
-    } else if (empty && vis) {
-      empty.remove();
-    } else if (empty && !vis && q) {
-      empty.textContent = tt('No matching tracks');
-    }
   }
 
   function paintSelected() {
@@ -2082,9 +1823,11 @@ async function driveScreen(online) {
     // never appeared at all.
     if (paintSelected._lastCar !== sel.car) {
       paintSelected._lastCar = sel.car;
-      drawLivery(sel.car);
       drawSpecs(sel.car);
+      drawLivery(sel.car);
     }
+    paintVariants();
+    if (driveScreen.now && driveScreen.now.panel) driveScreen.now.panel.paint();
     /* ⚠ make=1 and a bust token, for this ONE card only. A livery change
        asks for a picture that has never been rendered, so without make=1 the
        server falls back to the plain model render and you keep looking at the
@@ -2094,9 +1837,8 @@ async function driveScreen(online) {
       'api/thumb/car?make=1&id=' + encodeURIComponent((c && (c.model || c.id)) || '')
         + '&preset=' + encodeURIComponent((c && c.id) || '')
         + (thumbBust ? '&t=' + thumbBust : '') + picV(),
-      c ? c.label : tt('Pick a car'),
-      c ? [c.brand, c.variant].filter(Boolean).join(' · ') : '',
-      () => { paintCars(); openPicker(tt('Choose a car'), carSearch, carList); });
+      c ? c.base_label || c.label : tt('Pick a car'),
+      carSub(), pickCar);
     if (sel.via === 'server') {
       const s = serverOf();
       paintHead(trkHead,
@@ -2134,12 +1876,28 @@ async function driveScreen(online) {
       return;
     }
     const t = pickedTrack();
+    const x = t && trackItems([t])[0];
     paintHead(trkHead,
       'api/thumb/track?folder=' + encodeURIComponent((t && t.track) || ''),
-      t ? (t.label || t.name) : tt('Pick a track'),
-      t ? [String(t.label || t.name).startsWith(t.track) ? '' : t.track, t.length_m ? fmtNum(t.length_m / 1000, 2) + ' km' : ''].filter(Boolean).join(' · ') : '',
-      () => { paintTracks(); openPicker(tt('Choose a track'), trkSearch, trkList); });
+      t ? t.track : tt('Pick a track'),
+      x ? [x.layout, x.length ? trackKm(x.length) : ''].filter(Boolean).join(' · ') : '',
+      pickTrackDialog);
+    paintLayouts(t);
     showTrackList(false);
+  }
+
+  /* The other layouts of the track, one click away. */
+  function paintLayouts(now) {
+    layoutBox.innerHTML = '';
+    const all = now ? trackItems((d.tracks || []).filter(x => x.track === now.track)) : [];
+    layoutBox.hidden = all.length < 2;
+    if (layoutBox.hidden) return;
+    const s = el('select');
+    s.title = tt('Layout');
+    s.setAttribute('aria-label', tt('Layout'));
+    all.forEach((x, i) => { const o = el('option', null, esc(x.layout || x.track)); o.value = i; o.selected = x.raw === now; s.append(o); });
+    s.onchange = () => driveScreen.now.setTrack(all[s.value]);
+    layoutBox.append(s);
   }
 
   /* Servers keep the old inline list; a track uses the card + dialog.
@@ -2150,49 +1908,31 @@ async function driveScreen(online) {
      server list sitting under the track card. */
   function showTrackList(inline) {
     srvBox.classList.toggle('has-list', !!inline);
-    /* ⚠ The public-server filters are re-asserted HERE, on every repaint,
-       not just where they are first hidden. Their visibility was set at four
-       scattered points (paintTracks, paintLocal, paintSrvFilters, and
-       openPicker restoring whatever it captured on open), so any path that
-       repainted in a different order could leave "Most players / Hide full /
-       ACECM only" sitting under the TRACK card in Single player. This runs
-       for every mode on every repaint, so the rule is stated once. */
+    // ⚠ said HERE, on every repaint: whichever mode painted last decides
     srvFilters.style.display = sel.via === 'server' ? '' : 'none';
     trkSearch.style.display = inline ? '' : 'none';
     trkList.style.display = inline ? '' : 'none';
     trkSearch.placeholder = sel.via === 'server'
       ? tt('Filter name, track, car…')
       : (sel.via === 'local' ? tt('Filter your servers…')
-        : (sel.via === 'roam' ? tt('Filter places…') : tt('Filter tracks…')));
+        : tt('Filter places…'));
   }
 
   function paintVia() {
     paintDirect();
     if (_onlReady) paintFavBtn();
+    paintSaved();
     const on = sel.via !== 'sp';
     spFields.forEach(n => { n.style.display = on ? 'none' : ''; });
     extras.style.display = on ? 'none' : '';
-    /* The preview card never moves - it is the left column's second tile in
-       every mode. Only the list travels: online it sits above the Join
-       button, in Single player it goes back under its own preview so the
-       picker dialog can borrow it. */
-    if (trkCol.parentNode !== leftCol) leftCol.append(trkCol);
     layoutOnline(on);
     paintFreeRoam();
-    if (typeof matchPaneHeights === 'function') matchPaneHeights();
     if (sel.via === 'server') {
       const s = serverOf();
-      const meta = d.servers_meta || {};
-      hint.textContent = s
-        ? tt('Sets your car to one this server allows, then joins.')
-        : (tt(meta.hint || '') || tt('Pick a public server and an allowed car, then Join.'));
       driveBtn.textContent = tt('Join');
       pwField.style.display = (s && s.locked) ? '' : 'none';
     } else if (sel.via === 'local') {
       const s = localOf();
-      hint.textContent = s
-        ? tt('Join starts the server if it is stopped, lists it in the lobby and opens Multiplayer.')
-        : tt('No servers of your own yet. Create one in My servers, then come back.');
       driveBtn.textContent = s && !s.running ? tt('Start & Join') : tt('Join');
       pwField.style.display = (s && s.locked) ? '' : 'none';
     } else if (sel.via === 'roam') {
@@ -2200,29 +1940,147 @@ async function driveScreen(online) {
       driveBtn.textContent = tt('Drive');
     } else {
       pwField.style.display = 'none';
-      hint.textContent = SP_HINT;
       driveBtn.textContent = tt('Drive');
       paintExtras();
     }
     paintTracks();
-    paintCars();
     paintSelected();
     if (lastJob) paintGo(lastJob);
   }
 
-  let carSearchT = 0, trkSearchT = 0;
-  carSearch.oninput = () => {
-    clearTimeout(carSearchT);
-    carSearchT = setTimeout(paintCars, 80);
-  };
+  let trkSearchT = 0;
   trkSearch.oninput = () => {
     clearTimeout(trkSearchT);
     trkSearchT = setTimeout(paintTracks, 80);
   };
+  const changed = () => { if (driveScreen.now && driveScreen.now.panel) driveScreen.now.panel.paint(); };
   mode.onchange = () => { sel.game_mode = mode.value; paintExtras(); };
   weather.onchange = () => { sel.weather = weather.value; };
   grip.onchange = () => { sel.grip = grip.value; };
   hour.onchange = () => { sel.tod_hour = Number(hour.value); };
+  // whatever changes in the session: is it still the saved combination?
+  // (a microtask, after the handler of the field itself)
+  for (const ev of ['input', 'change']) sessionPane.addEventListener(ev, () => queueMicrotask(changed));
+  /* The fields say what sel holds, after a combination is put in. */
+  function syncForm() {
+    for (const [n, k] of [[mode, 'game_mode'], [weather, 'weather'], [grip, 'grip'], [hour, 'tod_hour'], [tmult, 'time_mult']]) {
+      const v = String(sel[k]);
+      if (![...n.options].some(o => o.value === v)) { const o = el('option', null, esc(enumLabel(v))); o.value = v; n.append(o); }
+      n.value = v;
+    }
+    paintRoamOpts();
+  }
+
+  /* What POST /api/drive takes. */
+  function body() {
+    const out = {};
+    for (const k of PICK_KEYS) out[k] = sel[k];
+    return { ...out, custom_track: sel.custom_track || '', fr_place: sel.fr_start, password: sel.password };
+  }
+  /* The same, to keep: no password, and the names of what it points to. */
+  function pickNow() {
+    const { password, ...out } = body();
+    const c = carOf(sel.car);
+    if (c) out.car_name = c.label;
+    if (sel.via === 'sp') { const x = pickedTrack(); if (x) Object.assign(out, { track: x.folder || x.track, layout: x.layout || '' }); }
+    else if (sel.via !== 'roam') { const v = sel.via === 'local' ? localOf() : serverOf(); if (v) out.server_name = v.name; }
+    return out;
+  }
+  const words = (pick, at) => pickWords(pick, { cars: carOf, anyCar: (d.cars || []).length > 0, tracks: d.tracks || [], at });
+
+  /* The screen, for its lists, the palette and the keyboard. ⚠ Always asked
+     for by driveScreen.now: a rebuild leaves the old one behind. */
+  const now = driveScreen.now = {
+    sel, words, pick: pickNow, sig: (x, at) => pickSig(x, d.tracks || [], at),
+    page: online ? 'online' : 'drive',
+    shown: () => p.isConnected && _wanted === now.page,
+    setCar(id) { sel.car = id; const c = carOf(id); if (c && c.model) carsData.variant[c.model] = id; paintSelected(); },
+    setTrack(x) { Object.assign(sel, trackPick(x)); paintSelected(); },
+    repaint() { paintSelected(); },
+    /* Put a pick in: what is said in it, the rest as it was. */
+    apply(pick, o) {
+      const put = pickToSel(pick, o);
+      if (!online && !sel.roam && put.via === 'sp') {
+        Object.assign(sel, put);
+        settlePick();
+        syncForm();
+        paintVia();
+      } else openPick(put);
+    },
+    /* Press the button. False: it cannot be pressed now, and why was said. */
+    start() {
+      if (driveBtn.disabled) { toast(tt('Something is already starting'), true); return false; }
+      driveBtn.click();
+      return true;
+    },
+    canStart: () => !driveBtn.disabled && !jobBusy(lastJob),
+    luck: drawLots,
+  };
+
+  /* ---- surprise me: from the views chosen, leaving what is locked ------ */
+  const luckRow = el('div', 'luck');
+  const luckBtn = el('button', null, icon(ICON.dice, 16) + `<span>${esc(tt('Surprise me'))}</span>`);
+  const luckFrom = el('button', 'ghost');
+  luckFrom.setAttribute('aria-haspopup', 'menu');
+  luckRow.append(luckBtn, luckFrom);
+  function paintLuck() {
+    luckBtn.disabled = surprise.lockCar && surprise.lockTrack;
+    luckBtn.title = luckBtn.disabled ? tt('The car and the track are both locked') : tt('Draws a car and a track. The lock keeps one of them.');
+    const a = surprise.cars && surprise.label('cars'), b = surprise.tracks && surprise.label('tracks');
+    luckFrom.innerHTML = `<span>${esc([a && tt('Cars: {view}', { view: a }), b && tt('Tracks: {view}', { view: b })].filter(Boolean).join(' · ') || tt('From everything'))}</span>` + icon(ICON.down, 13);
+    luckFrom.title = tt('Choose which cars and tracks it draws from');
+  }
+  function drawLots() {
+    const free = sel.via === 'sp';
+    const got = {};
+    if (!surprise.lockCar) {
+      const all = surprise.from('cars', carChoices());
+      const now = (carOf(sel.car) || {}).model;
+      const rest = all.filter(m => m.model !== now);
+      if (!all.length) { toast(allowedCars() ? tt('None of the cars it draws from is allowed on this server') : tt('There is no car in "{view}"', { view: surprise.label('cars') }), true); return false; }
+      got.car = anyOf(anyOf(rest.length ? rest : all).presets).id;
+    }
+    if (free && !surprise.lockTrack) {
+      const all = surprise.from('tracks', trackItems(d.tracks)), t = pickedTrack();
+      const rest = all.filter(x => x.raw !== t);
+      if (!all.length) { toast(tt('There is no track in "{view}"', { view: surprise.label('tracks') }), true); return false; }
+      Object.assign(got, trackPick(anyOf(rest.length ? rest : all)));
+    }
+    if (!Object.keys(got).length) { toast(tt('The car and the track are both locked'), true); return false; }
+    Object.assign(sel, got);
+    paintSelected();
+    return true;
+  }
+  luckBtn.onclick = drawLots;
+  luckFrom.onclick = () => {
+    const items = kind => surprise.choices(kind).map(v => {
+      const schema = kind === 'cars' ? CAR_FIELDS : TRACK_FIELDS;
+      return { label: v.name, on: Query.canon(v.q, schema) === Query.canon(surprise[kind], schema), run: () => { surprise[kind] = v.q; paintLuck(); } };
+    });
+    openMenu(luckFrom, [{ head: tt('Cars') }, ...items('cars'), { head: tt('Tracks') }, ...items('tracks')]);
+  };
+  paintLuck();
+
+  if (!online) {
+    now.panel = combosPanel(now);
+    leftCol.append(luckRow, now.panel.root);
+  }
+  // no room for the lists in the other layouts: a menu
+  const saved = el('button', null, `<span>${esc(tt('Combinations'))}</span>` + icon(ICON.down, 13));
+  saved.setAttribute('aria-haspopup', 'menu');
+  saved.onclick = () => combosMenu(saved, now);
+  if (_wanted === now.page) $('#hdr').replaceChildren(saved);
+  function paintSaved() { saved.hidden = !combos.ready || sel.via === 'sp'; }
+  paintSaved();
+  Promise.all([combos.load(), userMeta.load(), launches.load()]).then(() => {
+    if (!p.isConnected) return;
+    paintSaved();
+    paintLuck();
+    changed();
+  });
+  // the lists' figures, for the pickers and the views of "Surprise me"
+  api('cars/specs', null, { quiet: true }).then(r => { if (r && r.specs && Object.keys(r.specs).length) carsData.specs = r.specs; });
+
   paintVia();
 
   function idleLabel() {
@@ -2256,16 +2114,24 @@ async function driveScreen(online) {
     const other = busy && elsewhere(r);
     driveBtn.disabled = busy && !other;
     driveBtn.textContent = other ? (sel.via === 'server' || sel.via === 'local' ? tt('Join this instead') : tt('Drive this instead'))
-      : busy ? (JOB_STEP[phase] || r.hint || phase) + '…' : idleLabel();
+      : busy ? tt(JOB_STEP[phase] || r.hint || phase) + '…' : idleLabel();
   }
   /* Everything the job reports arrives through the live feed now, so there
      is no Drive timer to arm, disarm or lose (see the live feed notes). */
+  /* A launch begins and ends in the history: read it again then. */
+  function noteJob(r) {
+    const key = `${r.started || 0}|${jobBusy(r)}`;
+    const was = driveScreen._job;
+    driveScreen._job = key;
+    if (was !== undefined && was !== key && r.kind !== 'capture') setTimeout(() => launches.load().then(fresh => { if (fresh) changed(); }), jobBusy(r) ? 300 : 700);
+  }
   function onDrive(r) {
     if (!r) return;
     const phase = r.phase || 'idle';
     const busy = jobBusy(r);
     lastJob = r;
     paintGo(r);
+    noteJob(r);
     if (pullBtn) pullBtn.disabled = busy;
     paintJobSteps(stepsBox, r, {
       onStop: stopJob,
@@ -2285,10 +2151,9 @@ async function driveScreen(online) {
       : tt('The game is open: Drive goes on with it.');
     else st.textContent = sel.via === 'local'
       ? tt('Pick your ACECM server and an allowed car, then Join.')
-      : (sel.via === 'server'
-        ? tt('Pick a public server and an allowed car, then Join.')
-        : (sel.via === 'roam' ? tt('Pick a car and a start place, then Drive.')
-          : tt('Pick a car and track, then Drive.')));
+      : sel.via === 'server' ? tt('Pick a public server and an allowed car, then Join.')
+      : sel.via === 'roam' ? tt('Pick a car and a start place, then Drive.')
+      : sel.car && pickedTrack() ? '' : tt('Pick a car and track, then Drive.');
     // a finished list capture brings new servers: rebuild once for it
     if (r.kind === 'capture' && phase === 'launched' && (r.captured || 0) > 0
         && driveScreen._reloadedFor !== r.started) {
@@ -2334,6 +2199,7 @@ async function driveScreen(online) {
 
   driveBtn.onclick = async () => {
     if (!sel.car) { toast(tt('Pick a car first'), true); return; }
+    if (sel.via === 'sp' && !pickedTrack()) { toast(tt('Pick a track first'), true); return; }
     if (sel.via === 'server' && !sel.server_ip && !sel.server_id) {
       toast(tt('Pick a public server first'), true); return;
     }
@@ -2349,46 +2215,11 @@ async function driveScreen(online) {
     }
     driveBtn.disabled = true;
     driveBtn.textContent = tt('Starting…');
-    const r = await api('drive', {
-      via,
-      local_id: sel.local_id,
-      server_id: sel.server_id,
-      server_ip: sel.server_ip,
-      server_tcp_port: sel.server_tcp_port,
-      server_udp_port: sel.server_udp_port,
-      password: sel.password,
-      car: sel.car,
-      track_index: sel.track_index,
-      custom_track: sel.custom_track || '',
-      game_mode: sel.game_mode,
-      weather: sel.weather,
-      grip: sel.grip,
-      tod_hour: sel.tod_hour,
-      num_opponents: sel.num_opponents,
-      skill_min: sel.skill_min,
-      skill_max: sel.skill_max,
-      aggressiveness: sel.aggressiveness,
-      single_make: sel.single_make,
-      duration_min: sel.duration_min,
-      practice_min: sel.practice_min,
-      quali_min: sel.quali_min,
-      warmup_min: sel.warmup_min,
-      race_laps: sel.race_laps,
-      race_type: sel.race_type,
-      race_minutes: sel.race_minutes,
-      time_mult: sel.time_mult,
-      starting_position: sel.starting_position,
-      fr_place: sel.fr_start,
-      fr_map: sel.fr_map,
-      fr_traffic: sel.fr_traffic,
-      fr_traffic_mode: sel.fr_traffic_mode,
-      fr_experience: sel.fr_experience,
-      fr_collisions: sel.fr_collisions,
-    });
+    const r = await api('drive', body(), { quiet: true });
     if (!r.ok) {
       driveBtn.disabled = false;
-      driveBtn.textContent = sel.via === 'server' ? tt('Join') : tt('Drive');
-      st.innerHTML = `<b style="color:var(--red)">${esc(r.error || 'Failed')}</b>`;
+      driveBtn.textContent = idleLabel();
+      st.innerHTML = `<b style="color:var(--red)">${esc(r.error || tt('Failed'))}</b>`;
       return;
     }
     liveKick();

@@ -344,7 +344,7 @@ fn sanitize(desc: &prost_reflect::MessageDescriptor, b: &[u8], depth: usize) -> 
             0 => match lv_varint(b, i) { Some((_, e)) => e, None => break },
             1 => i + 8,
             5 => i + 4,
-            2 => match lv_varint(b, i) { Some((l, e)) => e + l as usize, None => break },
+            2 => match lv_varint(b, i) { Some((l, e)) => e.saturating_add(l as usize), None => break },
             _ => break, // groups: stop rather than guess
         };
         if end > b.len() {

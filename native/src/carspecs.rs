@@ -7,21 +7,24 @@
 //! max(Nm x (1 + boost) x rpm / 7120.6), boost capped by the wastegate.
 //! ⚠ TOP SPEED from AiCarData is the AI's hint, labelled an estimate.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use prost_reflect::{DynamicMessage, ReflectMessage, Value as PV};
 use serde_json::{json, Map, Value};
 
 use crate::kspkg::{self, Entry};
 
-const CACHE_V: i64 = 2;
+const CACHE_V: i64 = 3;
 const NM_RPM_TO_HP: f64 = 9549.0 * 0.7457;
 
-static MEM: Mutex<Option<(String, Value)>> = Mutex::new(None);
+/// Far above any physics file: a size beyond it is a damaged record.
+const MAX_ENTRY: u32 = 32 << 20;
+
+static MEM: Mutex<Option<Store>> = Mutex::new(None);
 
 fn varint(b: &[u8], mut i: usize) -> Option<(u64, usize)> {
     let (mut r, mut s) = (0u64, 0u32);
@@ -53,9 +56,9 @@ fn fields(b: &[u8]) -> Vec<(u64, F<'_>)> {
         match k & 7 {
             2 => {
                 let Some((ln, ni)) = varint(b, i) else { break };
-                let end = (ni + ln as usize).min(b.len());
-                out.push((k >> 3, F::B(&b[ni..end])));
-                i = ni + ln as usize;
+                let end = ni.saturating_add(ln as usize);
+                out.push((k >> 3, F::B(&b[ni..end.min(b.len())])));
+                i = end;
             }
             5 => {
                 if i + 4 > b.len() { break; }
@@ -157,15 +160,24 @@ fn spec_sheet(cs: &DynamicMessage) -> Map<String, Value> {
     out
 }
 
-fn curve_index(pkg: &str) -> HashMap<String, Entry> {
+/// An entry that does not lie inside the archive's data is not read: its
+/// size would be allocated as it stands.
+fn inside(e: &Entry, len: u64) -> bool {
+    e.size <= MAX_ENTRY && e.offset.checked_add(e.size as u64).is_some_and(|end| end <= len.saturating_sub(kspkg::TABLE))
+}
+
+type Curves = HashMap<String, Entry>;
+
+fn curve_index(pkg: &str) -> std::io::Result<Curves> {
+    let len = std::fs::metadata(pkg)?.len();
     let mut out = HashMap::new();
-    for e in kspkg::entries(Path::new(pkg)).unwrap_or_default() {
+    for e in kspkg::entries(Path::new(pkg))? {
         let low = e.path.to_lowercase().replace('/', "\\");
-        if low.ends_with(".curve") {
+        if low.ends_with(".curve") && inside(&e, len) {
             out.entry(low.rsplit('\\').next().unwrap_or("").to_string()).or_insert(e);
         }
     }
-    out
+    Ok(out)
 }
 
 struct Ctx<'a> {
@@ -262,11 +274,15 @@ fn one(cx: &mut Ctx, blobs: &HashMap<&'static str, Entry>, curves: &HashMap<Stri
 
 const KINDS: [&str; 5] = [".car", ".drivetrain", ".gearbox", ".aicardata", ".carengine"];
 
-fn scan_pkg(pkg: &str, base_pkg: Option<&str>, base_curves: &HashMap<String, Entry>) -> (Vec<(String, Map<String, Value>)>, Vec<(String, Map<String, Value>)>) {
+type Specs = Vec<(String, Map<String, Value>)>;
+
+fn scan_pkg(pkg: &str, base_pkg: Option<&str>, base_curves: &Curves) -> std::io::Result<(Specs, Specs)> {
     let mut got: Vec<(String, HashMap<&'static str, Entry>)> = Vec::new();
     let mut curves: HashMap<String, HashMap<String, Entry>> = HashMap::new();
     let mut presets: Vec<(String, Entry)> = Vec::new();
-    for e in kspkg::entries_under(Path::new(pkg), "content\\cars\\").unwrap_or_default() {
+    let fh = File::open(pkg)?;
+    let len = fh.metadata()?.len();
+    for e in kspkg::entries_under(Path::new(pkg), "content\\cars\\")?.into_iter().filter(|e| inside(e, len)) {
         let low = e.path.to_lowercase().replace('/', "\\");
         let parts: Vec<&str> = low.split('\\').collect();
         if parts.len() < 3 || parts[0] != "content" || parts[1] != "cars" {
@@ -292,7 +308,6 @@ fn scan_pkg(pkg: &str, base_pkg: Option<&str>, base_curves: &HashMap<String, Ent
             got[slot].1.entry(kind).or_insert(e);
         }
     }
-    let Ok(fh) = File::open(pkg) else { return (Vec::new(), Vec::new()) };
     let mut cx = Ctx { fh, base_pkg, base_curves, base_fh: None };
     let empty = HashMap::new();
     let mut out = Vec::new();
@@ -312,85 +327,198 @@ fn scan_pkg(pkg: &str, base_pkg: Option<&str>, base_curves: &HashMap<String, Ent
             }
         }
     }
-    (out, pre)
+    Ok((out, pre))
 }
 
-fn build() -> Value {
-    let mut cars = Map::new();
-    let mut pre = Map::new();
-    let base = crate::viewer::package();
-    let base_curves = base.as_deref().filter(|b| Path::new(b).is_file()).map(curve_index).unwrap_or_default();
-    let mut seen: Vec<String> = Vec::new();
-    for (_, pk) in crate::viewer::packages() {
-        if pk.is_empty() || seen.contains(&pk) || !Path::new(&pk).is_file() {
-            continue;
-        }
-        seen.push(pk.clone());
-        let (c, p) = scan_pkg(&pk, base.as_deref(), &base_curves);
-        for (m, s) in c {
-            if !s.is_empty() && !cars.contains_key(&m) {
-                cars.insert(m, Value::Object(s));
+/// What a package is known by without reading it.
+#[derive(Clone, PartialEq, Debug)]
+struct Stamp {
+    path: String,
+    size: u64,
+    mtime: u64,
+    base: bool,
+}
+
+#[derive(Default)]
+struct Data {
+    cars: Map<String, Value>,
+    presets: Map<String, Value>,
+    /// The base game's only: mods borrow its curves.
+    curves: Curves,
+}
+
+/// One package as read. `keep`: goes to the cache file; what could not be
+/// read properly is tried again by the next run of ACECM, not the next request.
+struct Pack {
+    stamp: Stamp,
+    data: Data,
+    keep: bool,
+}
+
+struct Store {
+    packs: Vec<Arc<Pack>>,
+    table: Arc<Value>,
+}
+
+impl Store {
+    fn new(packs: Vec<Arc<Pack>>) -> Store {
+        let (mut cars, mut presets) = (Map::new(), Map::new());
+        for p in &packs {
+            for (m, s) in &p.data.cars {
+                if !cars.contains_key(m) {
+                    cars.insert(m.clone(), s.clone());
+                }
+            }
+            for (id, s) in &p.data.presets {
+                if !presets.contains_key(id) {
+                    presets.insert(id.clone(), s.clone());
+                }
             }
         }
-        for (id, s) in p {
-            pre.entry(id).or_insert(Value::Object(s));
-        }
+        Store { packs, table: Arc::new(json!({"cars": cars, "presets": presets})) }
     }
-    let built = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    json!({"cars": cars, "presets": pre, "built": built, "packages": seen.len(), "v": CACHE_V})
-}
 
-fn key() -> String {
-    let pkg = crate::viewer::package().unwrap_or_else(|| "None".into());
-    match std::fs::metadata(&pkg) {
-        Ok(m) => {
-            let ns = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
-            format!("{pkg}|{ns}|{}|{CACHE_V}", m.len())
-        }
-        Err(_) => format!("{pkg}|{CACHE_V}"),
+    fn current(&self, want: &[Stamp]) -> bool {
+        self.packs.iter().map(|p| &p.stamp).eq(want)
     }
 }
 
-/// The table when it needs no archive read: from memory or the cache file.
-fn ready(k: &str) -> Option<Value> {
-    if let Some((mk, v)) = MEM.lock().unwrap().as_ref() {
-        if mk == k {
-            return Some(v.clone());
-        }
-    }
-    let c: Value = serde_json::from_slice(&std::fs::read(crate::paths::data().join("car_specs.json")).ok()?).ok()?;
-    if c.get("key").and_then(|v| v.as_str()) != Some(k) {
-        return None;
-    }
-    *MEM.lock().unwrap() = Some((k.to_string(), c.clone()));
-    Some(c)
+/// The packages there are now, the base game first (as viewer::packages).
+fn stamps(packages: &[(String, String)]) -> Vec<Stamp> {
+    let mut seen = HashSet::new();
+    packages.iter().filter(|(_, p)| seen.insert(p.as_str())).filter_map(|(name, path)| {
+        let m = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+        let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as u64).unwrap_or(0);
+        Some(Stamp { path: path.clone(), size: m.len(), mtime, base: name.is_empty() })
+    }).collect()
 }
 
-/// The specs table, cached on the base archive in <data>/car_specs.json
-/// (the same file and key the backend uses).
-pub fn table(refresh: bool) -> Value {
+/// What of `prev` still holds: nothing once the base game is another.
+fn reusable<'a>(prev: &'a [Arc<Pack>], want: &[Stamp]) -> HashMap<&'a str, &'a Arc<Pack>> {
+    let same_base = prev.iter().map(|p| &p.stamp).find(|s| s.base) == want.iter().find(|s| s.base);
+    prev.iter().filter(|_| same_base).map(|p| (p.stamp.path.as_str(), p)).collect()
+}
+
+fn to_read(prev: &[Arc<Pack>], want: &[Stamp]) -> usize {
+    let have = reusable(prev, want);
+    want.iter().filter(|s| have.get(s.path.as_str()).is_none_or(|p| p.stamp != **s)).count()
+}
+
+/// The packages of `want`, reading only those that are new or changed.
+/// `read` gets the base game's archive and curves; None: unreadable.
+fn update(prev: &[Arc<Pack>], want: &[Stamp], mut read: impl FnMut(&Stamp, Option<(&str, &Curves)>) -> Option<(Data, bool)>) -> Vec<Arc<Pack>> {
+    let have = reusable(prev, want);
+    let mut out: Vec<Arc<Pack>> = Vec::with_capacity(want.len());
+    for s in want {
+        if let Some(p) = have.get(s.path.as_str()).filter(|p| p.stamp == *s) {
+            out.push(Arc::clone(p));
+            continue;
+        }
+        let base = out.first().filter(|p| p.stamp.base);
+        let lent = base.map(|p| (p.stamp.path.as_str(), &p.data.curves));
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read(s, lent))).ok().flatten();
+        if got.is_none() {
+            crate::logs::warn(format!("car specs: {} could not be read", s.path));
+        }
+        let (data, keep) = got.unwrap_or_default();
+        let keep = keep && base.is_none_or(|p| p.keep);
+        out.push(Arc::new(Pack { stamp: s.clone(), data, keep }));
+    }
+    out
+}
+
+fn read_pkg(s: &Stamp, lent: Option<(&str, &Curves)>) -> std::io::Result<Data> {
+    let own = if s.base { curve_index(&s.path)? } else { Curves::new() };
+    let none = Curves::new();
+    let (base, curves) = if s.base { (Some(s.path.as_str()), &own) } else { lent.map_or((None, &none), |(p, c)| (Some(p), c)) };
+    let (cars, presets) = scan_pkg(&s.path, base, curves)?;
+    let mut data = Data::default();
+    for (m, spec) in cars {
+        if !spec.is_empty() {
+            data.cars.entry(m).or_insert(Value::Object(spec));
+        }
+    }
+    for (id, sheet) in presets {
+        data.presets.entry(id).or_insert(Value::Object(sheet));
+    }
+    data.curves = own;
+    Ok(data)
+}
+
+fn cache_file(dir: &Path) -> std::path::PathBuf {
+    dir.join("car_specs.json")
+}
+
+fn save(dir: &Path, packs: &[Arc<Pack>]) {
+    let list: Vec<Value> = packs.iter().filter(|p| p.keep).map(|p| {
+        let curves: Map<String, Value> = p.data.curves.iter().map(|(n, e)| (n.clone(), json!([e.offset, e.size]))).collect();
+        json!({"path": p.stamp.path, "size": p.stamp.size, "mtime": p.stamp.mtime, "base": p.stamp.base,
+               "cars": p.data.cars, "presets": p.data.presets, "curves": curves})
+    }).collect();
+    let text = crate::profiles::py_dumps(&json!({"v": CACHE_V, "packages": list}));
+    if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| crate::safefs::write_atomic(&cache_file(dir), text.as_bytes())) {
+        crate::logs::warn(format!("car specs: the cache could not be written: {e}"));
+    }
+}
+
+fn restore(dir: &Path) -> Vec<Arc<Pack>> {
+    let c: Value = std::fs::read(cache_file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    if c["v"].as_i64() != Some(CACHE_V) {
+        return Vec::new();
+    }
+    c["packages"].as_array().into_iter().flatten().filter_map(|p| {
+        let stamp = Stamp { path: p["path"].as_str()?.into(), size: p["size"].as_u64()?, mtime: p["mtime"].as_u64()?, base: p["base"].as_bool()? };
+        let curves = p["curves"].as_object()?.iter().filter_map(|(n, e)| {
+            Some((n.clone(), Entry { path: n.clone(), offset: e[0].as_u64()?, size: u32::try_from(e[1].as_u64()?).ok()? }))
+        }).collect();
+        let data = Data { cars: p["cars"].as_object()?.clone(), presets: p["presets"].as_object()?.clone(), curves };
+        Some(Arc::new(Pack { stamp, data, keep: true }))
+    }).collect()
+}
+
+/// The table when it needs no archive read, and otherwise the one there was.
+fn ready(want: &[Stamp]) -> Result<Arc<Value>, Arc<Value>> {
+    let dir = crate::paths::data();
+    let mut mem = MEM.lock().unwrap_or_else(|e| e.into_inner());
+    let store = mem.get_or_insert_with(|| Store::new(restore(&dir)));
+    if !store.current(want) {
+        if to_read(&store.packs, want) > 0 {
+            return Err(store.table.clone());
+        }
+        // (only gone or reordered ones: nothing to read)
+        *store = Store::new(update(&store.packs, want, |_, _| None));
+        save(&dir, &store.packs);
+    }
+    Ok(store.table.clone())
+}
+
+/// The specs table, kept by package in <data>/car_specs.json.
+fn table() -> Arc<Value> {
     // ⚠ built by one caller, waited for by the others
     static ONE: Mutex<()> = Mutex::new(());
-    let k = key();
-    if let Some(v) = ready(&k).filter(|_| !refresh) {
-        return v;
+    if let Ok(t) = ready(&stamps(&crate::viewer::packages())) {
+        return t;
     }
     let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(v) = ready(&k).filter(|_| !refresh) {
-        return v;
+    let want = stamps(&crate::viewer::packages());
+    if let Ok(t) = ready(&want) {
+        return t;
     }
-    let mut data = build();
-    data["key"] = json!(k);
-    let _ = std::fs::write(crate::paths::data().join("car_specs.json"), crate::profiles::py_dumps(&data));
-    *MEM.lock().unwrap() = Some((k, data.clone()));
-    data
+    let prev = MEM.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.packs.clone()).unwrap_or_default();
+    // (without the game's schemas nothing decodes: not a result to remember)
+    let packs = update(&prev, &want, |s, lent| read_pkg(s, lent).ok().map(|d| (d, crate::protos::has("CarData"))));
+    save(&crate::paths::data(), &packs);
+    let store = Store::new(packs);
+    let t = store.table.clone();
+    *MEM.lock().unwrap_or_else(|e| e.into_inner()) = Some(store);
+    t
 }
 
 pub fn for_model(model: &str) -> Value {
     if model.is_empty() {
         return json!({});
     }
-    model_specs(&table(false), model)
+    model_specs(&table(), model)
 }
 
 fn model_specs(t: &Value, model: &str) -> Value {
@@ -414,12 +542,14 @@ pub fn for_preset(preset_id: &str) -> Value {
             }
         }
     }
-    with_sheet(&table(false), if model.is_empty() { preset_id } else { &model }, preset_id)
+    with_sheet(&table(), if model.is_empty() { preset_id } else { &model }, preset_id)
 }
 
 fn with_sheet(t: &Value, model: &str, preset_id: &str) -> Value {
     let mut base = model_specs(t, model).as_object().cloned().unwrap_or_default();
-    let sheet = t.get("presets").and_then(|p| p.get(preset_id)).and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    let sheets = t.get("presets");
+    // (the archives' ids are taken in lower case)
+    let sheet = sheets.and_then(|p| p.get(preset_id).or_else(|| p.get(preset_id.to_lowercase()))).and_then(|v| v.as_object()).cloned().unwrap_or_default();
     if !sheet.is_empty() {
         if sheet.get("top_speed_kmh").map(|v| v.as_f64().unwrap_or(0.0) != 0.0).unwrap_or(false) {
             base.remove("top_speed_kmh_est");
@@ -437,26 +567,27 @@ fn with_sheet(t: &Value, model: &str, preset_id: &str) -> Value {
 }
 
 /// Specs of every car at once, by model: those of its first preset, with its
-/// performance index. While the archives are read for the first time: pending.
+/// performance index. While archives are being read: pending, with what was
+/// known before.
 pub fn all() -> Value {
     static BUSY: AtomicBool = AtomicBool::new(false);
-    static FAILED: Mutex<String> = Mutex::new(String::new());
-    let k = key();
-    let Some(t) = ready(&k) else {
-        let failed = *FAILED.lock().unwrap() == k;
-        if !failed && !BUSY.swap(true, Ordering::SeqCst) {
-            std::thread::spawn(move || {
-                if std::panic::catch_unwind(|| table(false)).is_err() {
-                    crate::logs::warn("car specs: the archives could not be read");
-                    *FAILED.lock().unwrap() = k;
-                }
-                BUSY.store(false, Ordering::SeqCst);
-            });
+    let (t, pending) = match ready(&stamps(&crate::viewer::packages())) {
+        Ok(t) => (t, false),
+        Err(before) => {
+            if !BUSY.swap(true, Ordering::SeqCst) {
+                std::thread::spawn(|| {
+                    table();
+                    BUSY.store(false, Ordering::SeqCst);
+                });
+            }
+            (before, true)
         }
-        return json!({"specs": {}, "pending": !failed});
     };
+    if pending && t["cars"].as_object().is_none_or(|c| c.is_empty()) {
+        return json!({"specs": {}, "pending": true});
+    }
     let cars = crate::content::cars().get("cars").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-    json!({"specs": by_model(&t, &cars, &crate::content::pi()), "pending": false})
+    json!({"specs": by_model(&t, &cars, &crate::content::pi()), "pending": pending})
 }
 
 /// ⚠ What is not known is left out, never 0 (but no turbo is 0 bar).
@@ -498,5 +629,181 @@ mod tests {
         assert_eq!(Value::Object(by_model(&t, &cars, &pi)), json!({
             "ks_a": {"power_hp": 120, "mass_kg": 1000, "top_speed_kmh": 200, "boost_bar": 0, "hp_per_tonne": 120, "pi": 10.18},
             "c": {"pi": 5.0}}));
+    }
+
+    struct Tmp(std::path::PathBuf);
+
+    impl Tmp {
+        fn new(name: &str) -> Tmp {
+            let d = crate::safefs::test_dir().join(format!("carspecs_{name}_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            Tmp(d)
+        }
+
+        fn put(&self, name: &str, text: &str) -> String {
+            let p = self.0.join(name);
+            std::fs::write(&p, text).unwrap();
+            p.to_string_lossy().into_owned()
+        }
+
+        fn listed(&self, names: &[&str]) -> Vec<Stamp> {
+            stamps(&names.iter().map(|n| (if *n == "base" { String::new() } else { n.to_string() }, self.0.join(n).to_string_lossy().into_owned())).collect::<Vec<_>>())
+        }
+    }
+
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A stand-in reader: a package's text is its one car's power.
+    fn run(prev: &[Arc<Pack>], want: &[Stamp]) -> (Vec<Arc<Pack>>, Vec<String>) {
+        let mut read = Vec::new();
+        let out = update(prev, want, |s, lent| {
+            let name = Path::new(&s.path).file_name().unwrap().to_string_lossy().into_owned();
+            read.push(name.clone());
+            assert_eq!(s.base, lent.is_none());
+            let text = std::fs::read_to_string(&s.path).unwrap();
+            assert!(text != "panic");
+            let mut data = Data::default();
+            if s.base {
+                data.curves.insert("p.curve".into(), Entry { path: "p.curve".into(), offset: 5, size: 7 });
+            } else {
+                assert_eq!(lent.unwrap().1["p.curve"].offset, 5);
+            }
+            data.cars.insert(name, json!({"power_hp": text.parse::<i64>().ok()?}));
+            Some((data, true))
+        });
+        (out, read)
+    }
+
+    fn cars_of(p: &[Arc<Pack>]) -> Value {
+        Store::new(p.to_vec()).table["cars"].clone()
+    }
+
+    #[test]
+    fn only_new_or_changed_packages_are_read() {
+        let t = Tmp::new("changes");
+        t.put("base", "1");
+        t.put("a", "2");
+        let (p, read) = run(&[], &t.listed(&["base", "a"]));
+        assert_eq!(read, ["base", "a"]);
+        assert!(run(&p, &t.listed(&["base", "a"])).1.is_empty());
+
+        t.put("b", "3");
+        let want = t.listed(&["base", "a", "b"]);
+        assert_eq!(to_read(&p, &want), 1);
+        let (p, read) = run(&p, &want);
+        assert_eq!(read, ["b"]);
+
+        t.put("a", "22");
+        let (p, read) = run(&p, &t.listed(&["base", "a", "b"]));
+        assert_eq!(read, ["a"]);
+        assert_eq!(cars_of(&p), json!({"base": {"power_hp": 1}, "a": {"power_hp": 22}, "b": {"power_hp": 3}}));
+
+        std::fs::remove_file(t.0.join("a")).unwrap();
+        let want = t.listed(&["base", "a", "b"]);
+        assert_eq!(to_read(&p, &want), 0);
+        let (p, read) = run(&p, &want);
+        assert!(read.is_empty());
+        assert_eq!(cars_of(&p), json!({"base": {"power_hp": 1}, "b": {"power_hp": 3}}));
+
+        t.put("base", "11");
+        assert_eq!(run(&p, &t.listed(&["base", "b"])).1, ["base", "b"]);
+    }
+
+    #[test]
+    fn the_same_time_and_size_elsewhere_is_another_package() {
+        let t = Tmp::new("moved");
+        t.put("base", "1");
+        t.put("a", "2");
+        let (p, _) = run(&[], &t.listed(&["base", "a"]));
+        let file = std::fs::File::options().write(true).open(t.put("b", "2")).unwrap();
+        file.set_modified(std::fs::metadata(t.0.join("a")).unwrap().modified().unwrap()).unwrap();
+        drop(file);
+        assert_eq!(run(&p, &t.listed(&["base", "b"])).1, ["b"]);
+    }
+
+    #[test]
+    fn the_cache_file_brings_them_back() {
+        let t = Tmp::new("cache");
+        t.put("base", "1");
+        t.put("a", "2");
+        let want = t.listed(&["base", "a"]);
+        let (p, _) = run(&[], &want);
+        save(&t.0, &p);
+        let back = restore(&t.0);
+        assert!(Store::new(back.clone()).current(&want));
+        assert_eq!(cars_of(&back), cars_of(&p));
+        assert_eq!((back[0].data.curves["p.curve"].offset, back[0].data.curves["p.curve"].size), (5, 7));
+        t.put("b", "3");
+        assert_eq!(run(&back, &t.listed(&["base", "a", "b"])).1, ["b"]);
+        std::fs::write(cache_file(&t.0), r#"{"v": 2, "cars": {}}"#).unwrap();
+        assert!(restore(&t.0).is_empty());
+        std::fs::write(cache_file(&t.0), "{").unwrap();
+        assert!(restore(&t.0).is_empty());
+    }
+
+    #[test]
+    fn an_unreadable_mod_costs_only_itself() {
+        let t = Tmp::new("bad");
+        for (f, text) in [("base", "1"), ("bad", "?"), ("worse", "panic"), ("good", "4")] {
+            t.put(f, text);
+        }
+        let want = t.listed(&["base", "bad", "worse", "good"]);
+        let (p, read) = run(&[], &want);
+        assert_eq!(read.len(), 4);
+        assert_eq!(cars_of(&p), json!({"base": {"power_hp": 1}, "good": {"power_hp": 4}}));
+        assert!(Store::new(p.clone()).current(&want));
+        assert!(run(&p, &want).1.is_empty());
+        save(&t.0, &p);
+        assert_eq!(run(&restore(&t.0), &want).1, ["bad", "worse"]);
+        t.put("bad", "55");
+        assert_eq!(run(&p, &t.listed(&["base", "bad", "worse", "good"])).1, ["bad"]);
+    }
+
+    #[test]
+    fn nothing_read_against_an_unreadable_base_is_cached() {
+        let t = Tmp::new("badbase");
+        t.put("base", "x");
+        t.put("a", "2");
+        let p = update(&[], &t.listed(&["base", "a"]), |s, _| (!s.base).then(|| (Data::default(), true)));
+        save(&t.0, &p);
+        assert!(restore(&t.0).is_empty());
+    }
+
+    /// An archive of one bucket per (path, size, offset); the table is a hole.
+    fn archive(path: &str, buckets: &[(&str, u32, u64)]) {
+        use std::io::Write;
+        let mut table = Vec::new();
+        for (name, size, offset) in buckets {
+            let mut b = [0u8; kspkg::BUCKET];
+            b[..name.len()].copy_from_slice(name.as_bytes());
+            b[240..244].copy_from_slice(&size.to_le_bytes());
+            b[248..256].copy_from_slice(&offset.to_le_bytes());
+            kspkg::decrypt(&mut b, 0);
+            table.extend_from_slice(&b);
+        }
+        let mut f = File::create(path).unwrap();
+        f.write_all(&[0u8; 64]).unwrap();
+        f.write_all(&table).unwrap();
+        f.set_len(64 + kspkg::TABLE).unwrap();
+    }
+
+    #[test]
+    fn damaged_archives_do_no_harm() {
+        let t = Tmp::new("archive");
+        let p = t.put("m.kspkg", "not an archive");
+        let s = |p: &str| Stamp { path: p.into(), size: 0, mtime: 0, base: false };
+        assert!(read_pkg(&s(&p), None).unwrap().cars.is_empty());
+        archive(&p, &[("content\\cars\\m\\a.car", u32::MAX, 0), ("content\\cars\\m\\a.drivetrain", 8, u64::MAX - 2),
+            ("content\\cars\\m\\p.curve", 1 << 30, 0), ("content\\cars\\m\\x_mech_1.mechanicalcarpreset", 100, 64)]);
+        let d = read_pkg(&s(&p), None).unwrap();
+        assert!(d.cars.is_empty() && d.presets.is_empty());
+        assert!(curve_index(&p).unwrap().is_empty());
+        assert!(read_pkg(&s(&t.0.join("gone").to_string_lossy()), None).is_err());
+        assert!(curve_points(&[0x0a, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 1]).is_empty());
     }
 }

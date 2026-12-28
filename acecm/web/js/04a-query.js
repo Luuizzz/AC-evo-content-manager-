@@ -62,15 +62,17 @@ const Query = (() => {
     if (out.op === ':' && NONE.includes(norm(val))) return { ...out, none: true };
     const type = schema[key].type;
     if (type === 'num') {
+      // (a field may take more than one unit: read() makes them the same)
+      const read = schema[key].read || (n => n), num = v => { const n = number(v); return n == null ? n : read(n); };
       if (out.op !== ':') {
-        const n = number(val);
+        const n = num(val);
         return n == null ? { ...out, state: 'bad' } : { ...out, num: n };
       }
       const r = /^([\d.,]*\d)?\s*(?:-|\.\.)\s*([\d.,]*\d)?$/.exec(val);
-      const one = number(val);
+      const one = num(val);
       if (one != null) return { ...out, min: one, max: one, exact: true };
       if (!r || (r[1] === undefined && r[2] === undefined)) return { ...out, state: 'bad' };
-      const lo = r[1] === undefined ? -Infinity : number(r[1]), hi = r[2] === undefined ? Infinity : number(r[2]);
+      const lo = r[1] === undefined ? -Infinity : num(r[1]), hi = r[2] === undefined ? Infinity : num(r[2]);
       return lo == null || hi == null ? { ...out, state: 'bad' } : { ...out, min: Math.min(lo, hi), max: Math.max(lo, hi) };
     }
     if (out.op !== ':') return { ...out, state: 'bad' };

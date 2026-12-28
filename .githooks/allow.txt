@@ -4,6 +4,7 @@
 # other file, but the whole-tree check skips them.
 native/src/evoreg.rs
 native/src/evoshare.rs
+acecm/web/js/00-i18n.js
 acecm/web/js/02-drive.js
 acecm/web/js/09-content.js
 acecm/web/js/12-remote.js

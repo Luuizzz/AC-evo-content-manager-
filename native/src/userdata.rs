@@ -440,6 +440,15 @@ fn history_begin_at(dir: &Path, entry: &Value) -> Res<String> {
         if list.len() > MAX_HISTORY {
             list.drain(..list.len() - MAX_HISTORY);
         }
+        // ⚠ long picks must not fill the file up to where nothing more is
+        // written (with room for each "ok" to be filled in)
+        let sizes: Vec<usize> = list.iter().map(|x| x.to_string().len() + 1).collect();
+        let (mut all, mut old) = (sizes.iter().sum::<usize>(), 0);
+        while all > MAX_FILE - MAX_HISTORY && old + 1 < list.len() {
+            all -= sizes[old];
+            old += 1;
+        }
+        list.drain(..old);
         Ok(stamp(t))
     })
 }
@@ -653,6 +662,21 @@ mod tests {
         assert_eq!(h["counts"]["track:Imola/GP"]["n"], json!(MAX_HISTORY - 3));
         assert!(h["counts"].get("car:b").is_none() && h["counts"].get("car:c").is_none());
         assert_eq!(history_at(&t.0, usize::MAX).unwrap()["items"].as_array().unwrap().len(), MAX_HISTORY);
+    }
+
+    #[test]
+    fn long_picks_do_not_stop_the_history() {
+        let t = Tmp::new("long");
+        let long = "x".repeat(MAX_PICK - 100);
+        let old: String = (0..MAX_FILE / MAX_PICK + 40).map(|i| format!("{}\n", json!({"at": format!("2020-01-01T00:{:02}:{:02}.000Z", i / 60, i % 60),
+            "car": "old", "pick": {"n": long}}))).collect();
+        assert!(old.len() > MAX_FILE);
+        std::fs::write(t.0.join("history.jsonl"), old).unwrap();
+        let at = history_begin_at(&t.0, &json!({"car": "new", "pick": {"car": "p"}})).unwrap();
+        history_end_at(&t.0, &at, false).unwrap();
+        assert!(t.text("history.jsonl").len() <= MAX_FILE);
+        let h = history_at(&t.0, 2).unwrap();
+        assert_eq!((h["items"][0]["car"].as_str(), h["items"][1]["car"].as_str()), (Some("new"), Some("old")));
     }
 
     #[test]

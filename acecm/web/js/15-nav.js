@@ -44,7 +44,7 @@ const _ico = d => icon(d, 18);
 const SECTION_ICON = {
   drive: _ico('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 14.2v6.2M9.9 11.4 3.8 9.7M14.1 11.4l6.1-1.7"/>'),
   cars: _ico(ICON.car),
-  tracks: _ico('<path d="M7 19.5h9.5a4 4 0 0 0 0-8H10a2.7 2.7 0 0 1 0-5.4h6"/><circle cx="5" cy="19.5" r="1.7"/><circle cx="18" cy="6.1" r="1.7"/>'),
+  tracks: _ico(ICON.track),
   online: _ico('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.5 3.6 5.2 3.6 8.5s-1 6-3.6 8.5c-2.6-2.5-3.6-5.2-3.6-8.5s1-6 3.6-8.5z"/>'),
   replays: _ico('<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5L4.5 8.7"/><path d="M4.5 4.5v4.2h4.2"/><path d="m10.5 9.3 4.3 2.7-4.3 2.7z"/>'),
   workshop: _ico('<path d="M14.5 6.7a3.9 3.9 0 0 1 5-2.5l-2.3 2.3.3 2 2 .3 2.3-2.3"/><path d="M21.8 6.5a4 4 0 0 1-5.5 4.7l-8 8a2.05 2.05 0 0 1-2.9-2.9l8-8a4 4 0 0 1 1.1-1.6" />'),
@@ -351,6 +351,11 @@ function buildSections() {
     a.onclick = e => { e.preventDefault(); go(_lastInSection[sec.id] || sec.pages[0][0]); };
     box.append(a);
   };
+  const find = el('button', 'side-find', icon(ICON.search, 16) + `<span>${esc(t('Find'))}</span><kbd>${esc(t('Ctrl+K'))}</kbd>`);
+  find.title = `${t('Find a car, a track, a page or an action')} (${t('Ctrl+K')})`;
+  find.setAttribute('aria-label', t('Find'));
+  find.onclick = () => palette.open();
+  main.append(find);
   SECTIONS.forEach(sec => add(main, sec));
   SIDE_SECTIONS.forEach(sec => add(side, sec));
 }
@@ -387,8 +392,11 @@ function paintNav(page) {
     hdr.append(b);
   }
 }
-/* A page's own tabs (the views of a list), in the header like a section's. */
-function pageTabs(node) {
+/* A page's own tabs (the views of a list), in the header like a section's.
+   ⚠ page: whose they are. One left while it was still reading its data must
+   not put them over the page that is open now. */
+function pageTabs(node, page) {
+  if (node && page !== _wanted) return;
   const box = $('#pagetabs');
   box.replaceChildren(...(node ? [node] : []));
   box.hidden = !node;

@@ -96,6 +96,9 @@ details > summary:hover{color:var(--fg)}
 #sections,#sections2{display:flex;flex-direction:column;gap:1px}
 #sections a,#sections2 a{display:flex;align-items:center;gap:11px;height:34px;padding:0 10px;border-radius:var(--r);
   color:var(--dim);font-weight:500;text-decoration:none;cursor:pointer;user-select:none}
+.side-find{justify-content:flex-start;gap:12px;height:34px;padding:0 6px 0 11px;margin-bottom:9px;background:none;border-color:var(--line);color:var(--dim)}
+.side-find:hover{background:none;border-color:var(--line2);color:var(--fg)}
+.side-find kbd{margin:0 0 0 auto;background:var(--panel2);color:var(--dim)}
 #sections a svg,#sections2 a svg{flex:none}
 #sections a:hover,#sections2 a:hover{color:var(--fg)}
 #sections a.on,#sections2 a.on{background:var(--panel2);color:var(--fg)}
@@ -141,7 +144,8 @@ header{flex:none;border-bottom:1px solid var(--line)}
 @media (max-width:760px){
   .side{flex-basis:52px;padding:0 8px 12px}
   .brand{padding:0;justify-content:center;font-size:11px}
-  #sections a span,#sections2 a span,.side-stat{display:none}
+  #sections a span,#sections2 a span,.side-find span,.side-find kbd,.side-stat{display:none}
+  .side-find{padding:0;justify-content:center}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-property:opacity,color,background-color !important}

@@ -124,7 +124,7 @@ const EVO_KNOBS = [
     hint: 'Higher: sharper moving scenery, more shimmer.' },
   { id: 'mblur', pages: ['graphics'], group: 'Image', env: 'EVOVIEW_MOTION_BLUR', kind: 'range',
     label: 'Motion blur', min: 0, max: 1, step: 0.05, def: 0,
-    fmt: x => x ? Math.round(x * 100) + ' %' : 'off',
+    fmt: x => x ? Math.round(x * 100) + ' %' : t('Off'),
     hint: 'Shutter as a share of a 60 Hz frame. Off by default while driving; / toggles it.' },
   { id: 'blur_rot', pages: ['graphics'], group: 'Image', env: 'EVOVIEW_BLUR_ROT', kind: 'range',
     label: 'Blur when turning', min: 0, max: 1, step: 0.05, def: 0.35,
@@ -136,10 +136,10 @@ const EVO_KNOBS = [
     fmt: x => (x > 0 ? '+' : '') + Number(x).toFixed(1) + ' EV', hint: 'Outdoors; the cockpit follows.' },
   { id: 'clarity', pages: ['graphics'], group: 'Look', env: 'EVOVIEW_CLARITY', kind: 'range',
     label: 'Local contrast', min: 0, max: 0.5, step: 0.05, def: 0,
-    fmt: x => x ? String(x) : 'off', hint: 'Brings out detail in trees and stands; strong values look like a filter.' },
+    fmt: x => x ? String(x) : t('Off'), hint: 'Brings out detail in trees and stands; strong values look like a filter.' },
   { id: 'shafts', pages: ['graphics'], group: 'Look', env: 'EVOVIEW_SHAFTS', kind: 'range',
     label: 'Sun shafts', min: 0, max: 0.5, step: 0.05, def: 0,
-    fmt: x => x ? String(x) : 'off', hint: 'Light rays through trees and stands when the sun is low.' },
+    fmt: x => x ? String(x) : t('Off'), hint: 'Light rays through trees and stands when the sun is low.' },
   { id: 'tex_lod', pages: ['graphics'], group: 'Image', env: 'EVOVIEW_TEX_LOD', kind: 'select',
     label: 'Track textures', options: [['', 'Auto (full; very large tracks trim the biggest)'], ['0', 'Full'], ['1', 'Half']] },
   { id: 'lod_quality', pages: ['graphics'], group: 'Image', env: 'EVOVIEW_LOD_QUALITY', kind: 'select',
@@ -159,11 +159,11 @@ const EVO_KNOBS = [
     when: v => v('cam_head') !== false },
   { id: 'cam_lp', pages: ['graphics'], group: 'Head movement', env: 'EVOVIEW_CAM_LP_HZ',
     kind: 'range', label: 'Body filter', min: 0, max: 10, step: 0.5, def: 3,
-    fmt: x => x ? x + ' Hz' : 'off', hint: 'Smooths kerb and bump jitter out of the view.',
+    fmt: x => x ? x + ' Hz' : t('Off'), hint: 'Smooths kerb and bump jitter out of the view.',
     when: v => v('cam_head') !== false },
   { id: 'cam_lws', pages: ['graphics'], group: 'Head movement', env: 'EVOVIEW_CAM_LWS_GAIN',
     kind: 'range', label: 'Look with steer', min: 0, max: 2, step: 0.05, def: 0,
-    fmt: x => x ? String(x) : 'off', when: v => v('cam_head') !== false },
+    fmt: x => x ? String(x) : t('Off'), when: v => v('cam_head') !== false },
   { id: 'cam_dash', pages: ['graphics'], group: 'Head movement', env: 'EVOVIEW_CAM_DASH',
     kind: 'range', label: 'Dash camera share', min: 0, max: 1, step: 0.05, def: 0,
     when: v => v('cam_head') !== false },
@@ -186,7 +186,7 @@ const EVO_KNOBS = [
     hint: 'Rounds off the strongest forces instead of flattening them, so a slide still has feel at the top end.' },
   { id: 'ffb_min_force', pages: ['controls'], group: 'Force feedback', env: 'EVOVIEW_FFB_MIN_FORCE',
     kind: 'range', label: 'Minimum force', min: 0, max: 0.2, step: 0.01, def: 0,
-    fmt: x => x ? Math.round(x * 100) + ' %' : 'off',
+    fmt: x => x ? Math.round(x * 100) + ' %' : t('Off'),
     hint: 'Lifts small forces past your wheel’s dead zone (belt and gear wheels).' },
   // the game's FFB enhancements; leftmost = the value in the game's settings
   ...[['ffb_curbs', 'EVOVIEW_FFB_CURBS', 'Kerbs', 'A buzz over kerbs, grass and gravel, set by each surface.'],
@@ -195,7 +195,7 @@ const EVO_KNOBS = [
       ['ffb_abs', 'EVOVIEW_FFB_ABS', 'ABS', 'Pulses while ABS is working.']].map(([id, env, label, hint]) => (
     { id, pages: ['controls'], group: 'Force feedback effects', env,
       kind: 'range', label, min: -0.05, max: 1, step: 0.05, def: -0.05,
-      fmt: x => x < 0 ? 'as in game' : Math.round(x * 100) + ' %', hint })),
+      fmt: x => x < 0 ? t('as in game') : Math.round(x * 100) + ' %', hint })),
 ];
 
 /* Wheel roles in %APPDATA%\evoview\wheel.cfg. `needs` is the literal the exe
@@ -315,30 +315,30 @@ function evoKnob(k, changed) {
     cb.type = 'checkbox';
     cb.checked = !!v;
     cb.onchange = () => { set(cb.checked); changed(true); };
-    node.append(cb, el('span', null, esc(k.label)
-      + (k.hint ? `<div class="tiny dim">${esc(k.hint)}</div>` : '')));
+    node.append(cb, el('span', null, esc(t(k.label))
+      + (k.hint ? `<div class="tiny dim">${esc(t(k.hint))}</div>` : '')));
     return node;
   }
   node = el('label', 'f evo-knob');
   const cap = el('span');
   node.append(cap);
   if (k.kind === 'text') {
-    cap.textContent = k.label;
-    const t = el('input');
-    t.type = 'text';
-    t.value = v || '';
-    t.placeholder = k.placeholder || '';
-    if (k.max) t.maxLength = k.max;
-    t.spellcheck = false;
+    cap.textContent = t(k.label);
+    const box = el('input');
+    box.type = 'text';
+    box.value = v || '';
+    box.placeholder = k.placeholder ? t(k.placeholder) : '';
+    if (k.max) box.maxLength = k.max;
+    box.spellcheck = false;
     // saved as you type; the group repaints (knobs with a `when`) on leaving
-    t.oninput = () => set(t.value.trim());
-    t.onchange = () => changed(true);
-    node.append(t);
+    box.oninput = () => set(box.value.trim());
+    box.onchange = () => changed(true);
+    node.append(box);
   } else if (k.kind === 'range') {
     const shown = x => (k.fmt ? k.fmt(Number(x)) : String(x));
     const paint = x => {
-      cap.innerHTML = esc(k.label) + ' <b>' + esc(shown(x)) + '</b>'
-        + (Number(x) === Number(k.def) ? ' <i class="tiny dim">default</i>' : '');
+      cap.innerHTML = esc(t(k.label)) + ' <b>' + esc(shown(x)) + '</b>'
+        + (Number(x) === Number(k.def) ? ' <i class="tiny dim">' + t('default') + '</i>' : '');
     };
     const r = el('input');
     r.type = 'range';
@@ -348,14 +348,14 @@ function evoKnob(k, changed) {
     r.onchange = () => { set(Number(r.value)); changed(true); };
     // double-click puts evoview's own default back
     r.ondblclick = () => { r.value = k.def; paint(k.def); set(k.def); changed(true); };
-    r.title = 'Double-click for the default (' + shown(k.def) + ')';
+    r.title = t('Double-click for the default ({v})', { v: shown(k.def) });
     paint(v);
     node.append(r);
   } else {
-    cap.textContent = k.label;
+    cap.textContent = t(k.label);
     const s = el('select');
     (k.options || []).map(evoOpt).forEach(o => {
-      const op = el('option', null, esc(o.label));
+      const op = el('option', null, esc(t(o.label)));
       op.value = o.v;
       if (o.v === v) op.selected = true;
       s.append(op);
@@ -363,7 +363,7 @@ function evoKnob(k, changed) {
     s.onchange = () => { set(s.value); changed(true); };
     node.append(s);
   }
-  if (k.hint) node.append(el('div', 'tiny dim evo-hint', esc(k.hint)));
+  if (k.hint) node.append(el('div', 'tiny dim evo-hint', esc(t(k.hint))));
   return node;
 }
 
@@ -383,7 +383,7 @@ function evoKnobs(box, page, opts) {
       ks.filter(k => !evoHas(k)).forEach(k => later.push(k));
       if (!live.length) return;
       const sec = el('div', 'evo-group');
-      if (!opts.flat) sec.append(el('div', 'evo-ghead', esc(g)));
+      if (!opts.flat) sec.append(el('div', 'evo-ghead', esc(t(g))));
       const grid = el('div', 'evo-grid');
       live.filter(k => !k.when || k.when(evoVal))
         .forEach(k => grid.append(evoKnob(k, () => paint())));
@@ -392,8 +392,8 @@ function evoKnobs(box, page, opts) {
     });
     if (later.length && !opts.noLater) {
       const d = el('details', 'evo-later');
-      d.append(el('summary', 'tiny', 'Coming with a newer evoview (' + later.length + ')'));
-      d.append(el('div', 'tiny dim', later.map(k => esc(k.label)
+      d.append(el('summary', 'tiny', esc(t('Coming with a newer evoview ({n})', { n: later.length }))));
+      d.append(el('div', 'tiny dim', later.map(k => esc(t(k.label))
         + ' <span class="evo-tok">' + esc(evoNeeds(k).join(', ')) + '</span>').join('<br>')));
       box.append(d);
     }
@@ -410,7 +410,7 @@ function evoPicker(title, rows, cur, onPick) {
   const head = el('div', 'pk-head');
   const search = el('input');
   search.type = 'search';
-  search.placeholder = 'Filter…';
+  search.placeholder = t('Filter…');
   const x = el('button', 'pk-x', '×');
   const body = el('div', 'pk-body');
   const list = el('div', 'list drive-list');
@@ -428,7 +428,7 @@ function evoPicker(title, rows, cur, onPick) {
     const q = search.value.trim().toLowerCase();
     list.innerHTML = '';
     const hits = rows.filter(r => !q || (r.title + ' ' + r.sub).toLowerCase().includes(q));
-    if (!hits.length) { list.append(el('div', 'empty', 'No matches')); return; }
+    if (!hits.length) { list.append(el('div', 'empty', t('No matches'))); return; }
     hits.forEach(r => {
       const row = el('div', 'drive-row' + (r.key === cur ? ' on' : ''));
       if (r.img) {
@@ -439,10 +439,10 @@ function evoPicker(title, rows, cur, onPick) {
         img.onerror = () => { img.style.visibility = 'hidden'; };
         row.append(img);
       }
-      const t = el('div', 'grow');
-      t.innerHTML = `<div class="name">${esc(r.title)}</div>`
+      const tx = el('div', 'grow');
+      tx.innerHTML = `<div class="name">${esc(r.title)}</div>`
         + `<div class="tiny dim">${esc(r.sub)}</div>`;
-      row.append(t);
+      row.append(tx);
       if (r.tag) row.append(el('span', 'pill warn', esc(r.tag)));
       row.onclick = () => { close(); onPick(r.key); };
       list.append(row);
@@ -468,13 +468,13 @@ function evoTile(box, img, title, sub, open) {
     box.append(i);
   }
   const bar = el('div', 'dp-bar');
-  const t = el('div', 'grow');
-  t.innerHTML = `<b>${esc(title || 'Nothing selected')}</b>`
+  const tx = el('div', 'grow');
+  tx.innerHTML = `<b>${esc(title || t('Nothing selected'))}</b>`
     + (sub ? `<div class="dp-sub">${esc(sub)}</div>` : '');
-  bar.append(t, el('span', 'dp-kebab', tt('Change')));
+  bar.append(tx, el('span', 'dp-kebab', t('Change')));
   box.append(bar);
   box.onclick = open;
-  box.title = 'Click to choose';
+  box.title = t('Click to choose');
 }
 
 // AC1 content (ac1:<folder>) shows the AC1 install's own pictures, as the
@@ -486,7 +486,7 @@ const evoCarImg = c => c.ac1
 const evoTrackImg = f => String(f).startsWith('ac1:')
   ? 'api/convert/track_preview?thumb=1&car=' + encodeURIComponent(String(f).slice(4))
   : 'api/thumb/track?small=1&folder=' + encodeURIComponent(f);
-const evoTag = x => (x.ac1 ? 'AC1' : (x.mod ? 'mod' : ''));
+const evoTag = x => (x.ac1 ? 'AC1' : (x.mod ? t('mod') : ''));
 const evoKm = m => (m ? (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' km' : '');
 
 /* ---------------------------------------------------------------- Drive -- */
@@ -495,14 +495,13 @@ async function evoDrivePage() {
   const p = $('#page');
   p.innerHTML = '';
   if (!d || !d.ok) {
-    p.append(el('div', 'err', esc((d && d.error) || 'evoview is not available')));
+    p.append(el('div', 'err', esc((d && d.error) || t('evoview is not available'))));
     return;
   }
   evoProf = evoProfile(d.profile);
   evoEnvSet = new Set(d.env || []);
   if (!d.exe) {
-    p.append(el('div', 'err', 'evoview.exe not found. Put it in the tools folder next to '
-      + 'ACECM, or set viewer_exe in Settings.'));
+    p.append(el('div', 'err', t('evoview.exe not found. Put it in the tools folder next to ACECM, or set viewer_exe in Settings.')));
   }
   const tracks = d.tracks || [], cars = d.cars || [];
   const sel = evoProf;
@@ -537,7 +536,7 @@ async function evoDrivePage() {
   requestAnimationFrame(fit);
 
   // ---- car ----------------------------------------------------------------
-  carCol.append(el('h2', null, 'Car'));
+  carCol.append(el('h2', null, t('Car')));
   const carTile = el('div', 'drive-pick');
   const carOpts = el('div', 'evo-grid evo-under');
   carCol.append(carTile, carOpts);
@@ -550,14 +549,14 @@ async function evoDrivePage() {
     return l;
   };
   const setHint = el('div', 'tiny dim evo-hint');
-  const setField = mkf('Setup', setSel);
+  const setField = mkf(t('Setup'), setSel);
   setField.append(setHint);
-  carOpts.append(mkf('Livery', livSel), setField);
+  carOpts.append(mkf(t('Livery'), livSel), setField);
 
   function paintCar() {
     const c = cars.find(x => x.id === sel.car);
     evoTile(carTile, c ? evoCarImg(c) : '', c ? c.label : '', c ? c.id : '', () =>
-      evoPicker('Car', cars.map(x => ({ key: x.id, img: evoCarImg(x), title: x.label,
+      evoPicker(t('Car'), cars.map(x => ({ key: x.id, img: evoCarImg(x), title: x.label,
         sub: x.ac1 ? 'Assetto Corsa · ' + x.folder : x.id, tag: evoTag(x) })), sel.car, id => {
         sel.car = id; sel.livery = ''; sel.setup = '';
         evoSave(); paintCar();
@@ -567,7 +566,7 @@ async function evoDrivePage() {
   }
   function paintLiveries() {
     const id = sel.car;
-    livSel.innerHTML = '<option value="">Default</option>';
+    livSel.innerHTML = '<option value="">' + esc(t('Default')) + '</option>';
     livSel.disabled = true;
     if (!id) return;
     // an AC1 car: its skins folders (the first is what it wears by default)
@@ -600,12 +599,12 @@ async function evoDrivePage() {
   async function paintSetups() {
     const id = sel.car;
     const c = cars.find(x => x.id === id);
-    setSel.innerHTML = '<option value="">Stock setup</option>';
+    setSel.innerHTML = '<option value="">' + esc(t('Stock setup')) + '</option>';
     setHint.textContent = '';
     if (!id) return;
     if (c && c.ac1) {
       setSel.disabled = true;
-      setHint.textContent = 'AC1 cars drive on their own data with EVO handling; they have no setup sheet yet';
+      setHint.textContent = t('AC1 cars drive on their own data with EVO handling; they have no setup sheet yet');
       return;
     }
     const r = await api('evoview/setups?car=' + encodeURIComponent(id)
@@ -614,11 +613,11 @@ async function evoDrivePage() {
     const all = (r && r.setups) || [];
     const mine = all.filter(s => s.fits);
     const byTrack = {};
-    mine.forEach(s => { (byTrack[s.track || 'Any track'] = byTrack[s.track || 'Any track'] || []).push(s); });
-    Object.keys(byTrack).sort().forEach(t => {
+    mine.forEach(s => { const k = s.track || t('Any track'); (byTrack[k] = byTrack[k] || []).push(s); });
+    Object.keys(byTrack).sort().forEach(name => {
       const g = el('optgroup');
-      g.label = t;
-      byTrack[t].forEach(s => {
+      g.label = name;
+      byTrack[name].forEach(s => {
         const o = el('option', null, esc(s.name));
         o.value = s.path;
         if (s.path === sel.setup) o.selected = true;
@@ -629,30 +628,30 @@ async function evoDrivePage() {
     setSel.disabled = !d.setups_supported || !mine.length;
     if (!d.setups_supported) {
       setHint.textContent = mine.length
-        ? mine.length + ' saved for this car - this evoview cannot load setups yet'
-        : 'This evoview cannot load saved setups yet';
+        ? t('{n} saved for this car: this evoview cannot load setups yet', { n: mine.length })
+        : t('This evoview cannot load saved setups yet');
     } else if (!mine.length) {
-      setHint.textContent = 'No saved setups for this car (Saved Games\\ACE\\Car Setups)';
+      setHint.textContent = t('No saved setups for this car (Saved Games\\ACE\\Car Setups)');
     }
     if (sel.setup && !mine.some(s => s.path === sel.setup)) { sel.setup = ''; evoSave(); }
   }
   setSel.onchange = () => { sel.setup = setSel.value; evoSave(); };
 
   // ---- track --------------------------------------------------------------
-  trkCol.append(el('h2', null, 'Track'));
+  trkCol.append(el('h2', null, t('Track')));
   const trkTile = el('div', 'drive-pick');
   const layBox = el('div', 'evo-under');
   trkCol.append(trkTile, layBox);
   function paintTrack() {
-    const t = tracks.find(x => x.folder === sel.track);
-    const lays = (t && t.layouts) || [];
+    const tr = tracks.find(x => x.folder === sel.track);
+    const lays = (tr && tr.layouts) || [];
     if (sel.layout && !lays.some(l => l.id === sel.layout)) sel.layout = '';
     const lay = lays.find(l => l.id === sel.layout) || lays[0];
-    evoTile(trkTile, t ? evoTrackImg(t.folder) : '', t ? t.name : '',
-      t ? [lay && lays.length > 1 ? lay.label : '', evoKm((lay && lay.length_m) || t.length_m),
-           t.folder].filter(Boolean).join(' · ') : '',
-      () => evoPicker('Track', tracks.map(x => ({ key: x.folder, img: evoTrackImg(x.folder),
-        title: x.name, sub: [x.ac1 ? 'Assetto Corsa' : x.folder, x.layouts.length > 1 ? x.layouts.length + ' layouts' : '',
+    evoTile(trkTile, tr ? evoTrackImg(tr.folder) : '', tr ? tr.name : '',
+      tr ? [lay && lays.length > 1 ? lay.label : '', evoKm((lay && lay.length_m) || tr.length_m),
+           tr.folder].filter(Boolean).join(' · ') : '',
+      () => evoPicker(t('Track'), tracks.map(x => ({ key: x.folder, img: evoTrackImg(x.folder),
+        title: x.name, sub: [x.ac1 ? 'Assetto Corsa' : x.folder, x.layouts.length > 1 ? t('{n} layouts', { n: x.layouts.length }) : '',
           evoKm(x.length_m)].filter(Boolean).join(' · '), tag: evoTag(x) })),
         sel.track, f => { sel.track = f; sel.layout = ''; evoSave(); paintTrack(); }));
     layBox.innerHTML = '';
@@ -665,62 +664,60 @@ async function evoDrivePage() {
         s.append(o);
       });
       s.onchange = () => { sel.layout = s.value; evoSave(); paintTrack(); };
-      layBox.append(mkf('Layout', s,
-        'Sets where the car starts and the line the test driver follows.'));
+      layBox.append(mkf(t('Layout'), s,
+        t('Sets where the car starts and the line the test driver follows.')));
     }
   }
 
   // ---- session + Drive ----------------------------------------------------
-  goCol.append(el('h2', null, 'Session'));
+  goCol.append(el('h2', null, t('Session')));
   const knobBox = el('div');
   evoKnobs(knobBox, 'drive', { groups: ['Driving', 'Session', 'Upscaler'], noLater: true });
   const more = el('details', 'evo-more');
-  more.append(el('summary', null, 'Pits and aids'));
+  more.append(el('summary', null, t('Pits and aids')));
   const moreBox = el('div');
   evoKnobs(moreBox, 'drive', { groups: ['Pits', 'Aids'] });
   more.append(moreBox);
-  const goBtn = el('button', 'primary go-btn', 'Drive');
+  const goBtn = el('button', 'primary go-btn', t('Drive'));
   const status = el('div', 'drive-status tiny dim');
   const acts = el('div', 'row wrap evo-acts');
-  const stopBtn = el('button', 'sm', 'Stop evoview');
-  const cmdBtn = el('button', 'sm', 'Copy command');
-  cmdBtn.title = 'The same launch as a PowerShell line, as the test checklists use';
+  const stopBtn = el('button', 'sm', t('Stop evoview'));
+  const cmdBtn = el('button', 'sm', t('Copy command'));
+  cmdBtn.title = t('The same launch as a PowerShell line, as the test checklists use');
   acts.append(stopBtn, cmdBtn);
   const logBox = el('pre', 'log evo-log');
   logBox.hidden = true;
   const online = el('div', 'tiny dim evo-hint');
-  online.innerHTML = 'Driving with others: <a href="#evoonline">host or join an evoview server</a>.';
+  online.innerHTML = t('Driving with others: <a href="#evoonline">host or join an evoview server</a>.');
   goCol.append(knobBox, more, goBtn, status, acts, logBox, online);
   const dl = d.dlls || {};
   const upNote = () => {
     const u = evoVal('upscaler');
     if (u === 'fsr' && !dl.fsr) {
-      return 'FSR is not added yet, so evoview uses TAA. Get AMD’s two FSR files '
-        + '(evoview graphics page) and drag them onto this window.';
+      return t('FSR is not added yet, so evoview uses TAA. Get AMD’s two FSR files (evoview graphics page) and drag them onto this window.');
     }
     if (u === 'dlss' && !dl.dlss) {
-      return 'DLSS is not added yet, so evoview uses TAA. Get NVIDIA’s nvngx_dlss.dll '
-        + '(evoview graphics page) and drag it onto this window.';
+      return t('DLSS is not added yet, so evoview uses TAA. Get NVIDIA’s nvngx_dlss.dll (evoview graphics page) and drag it onto this window.');
     }
     return '';
   };
   let lastCmd = '';
   cmdBtn.disabled = true;
   cmdBtn.onclick = async () => {
-    try { await navigator.clipboard.writeText(lastCmd); toast('Command copied'); }
-    catch (e) { toast('Could not copy - it is in the log', true); }
+    try { await navigator.clipboard.writeText(lastCmd); toast(t('Command copied')); }
+    catch (e) { toast(t('Could not copy: it is in the log'), true); }
   };
 
   function paintState(s) {
     s = s || {};
     const busy = s.state === 'starting' || s.state === 'running';
-    goBtn.textContent = busy ? 'Driving…' : 'Drive';
+    goBtn.textContent = busy ? t('Driving…') : t('Drive');
     stopBtn.hidden = !busy;
     const lines = {
-      starting: `Loading ${s.what || ''}…`,
-      running: `Driving ${s.what || ''} · ${s.seconds || 0} s · Esc in evoview quits`,
-      exited: s.what ? `Last drive: ${s.what}` : '',
-      error: `<b>evoview could not start ${esc(s.what || '')}</b><br>${esc(s.detail || '')}`,
+      starting: t('Loading {what}…', { what: s.what || '' }),
+      running: t('Driving {what} · {n} s · Esc in evoview quits', { what: s.what || '', n: s.seconds || 0 }),
+      exited: s.what ? t('Last drive: {what}', { what: s.what }) : '',
+      error: `<b>${esc(t('evoview could not start {what}', { what: s.what || '' }))}</b><br>${esc(s.detail || '')}`,
       idle: '',
     };
     status.innerHTML = s.state === 'error' ? lines.error : esc(lines[s.state] || '');
@@ -743,20 +740,19 @@ async function evoDrivePage() {
   }
 
   async function drive(replace, extra) {
-    if (!sel.track || !sel.car) { toast('Pick a track and a car first', true); return; }
+    if (!sel.track || !sel.car) { toast(t('Pick a track and a car first'), true); return; }
     goBtn.disabled = true;
     const r = await api('evoview/launch', { profile: evoProf, env: Object.assign(evoEnv(), extra || {}),
                                             replace: !!replace });
     goBtn.disabled = false;
     if (r && r.busy) {
-      if (await ask('evoview is already running (' + (r.error || '') + ').\n\nStop it and start '
-                    + 'this drive instead?', 'Restart')) drive(true, extra);
+      if (await ask(t('evoview is already running ({why}).\n\nStop it and start this drive instead?', { why: r.error || '' }), t('Restart'))) drive(true, extra);
       return;
     }
-    if (!r || !r.ok) { paintState({ state: 'error', detail: (r && r.error) || 'launch failed' }); return; }
+    if (!r || !r.ok) { paintState({ state: 'error', detail: (r && r.error) || t('launch failed') }); return; }
     lastCmd = r.command || '';
     cmdBtn.disabled = !lastCmd;
-    if (r.skipped && r.skipped.length) toast('Left out: ' + r.skipped.join(', '), true);
+    if (r.skipped && r.skipped.length) toast(t('Left out: {what}', { what: r.skipped.join(', ') }), true);
     paintState({ state: 'starting', what: r.what });
     watch();
   }
@@ -818,7 +814,7 @@ async function evoOnlinePage() {
   const p = $('#page');
   p.innerHTML = '';
   if (!d || !d.ok) {
-    p.append(el('div', 'err', esc((d && d.error) || 'evoview is not available')));
+    p.append(el('div', 'err', esc((d && d.error) || t('evoview is not available'))));
     return;
   }
   evoProf = evoProfile(d.profile);
@@ -836,11 +832,11 @@ async function evoOnlinePage() {
   const carOf = id => cars.find(c => c.id === id);
   const carName = id => { const c = carOf(id); return c ? (c.label || id) : id; };
   const trackInfo = (id, layout) => {
-    const t = evoSplitTrack(id, layout);
-    const tr = tracks.find(x => x.folder === t.track);
-    const lay = tr && (tr.layouts || []).find(l => l.id === t.layout);
-    const name = tr ? tr.name + (lay && (tr.layouts || []).length > 1 ? ' – ' + (lay.label || lay.id) : '') : (t.track || '?');
-    return { name, installed: !!tr, ac1: t.track.startsWith('ac1:') };
+    const at = evoSplitTrack(id, layout);
+    const tr = tracks.find(x => x.folder === at.track);
+    const lay = tr && (tr.layouts || []).find(l => l.id === at.layout);
+    const name = tr ? tr.name + (lay && (tr.layouts || []).length > 1 ? ' – ' + (lay.label || lay.id) : '') : (at.track || '?');
+    return { name, installed: !!tr, ac1: at.track.startsWith('ac1:') };
   };
   const inp = (val, ph, type) => {
     const i = el('input');
@@ -869,20 +865,19 @@ async function evoOnlinePage() {
   p.append(wrap);
 
   // ---- join -------------------------------------------------------------
-  joinCard.append(el('h2', null, 'Join a server'));
-  const nameIn = inp(on.name, 'your Steam name');
+  joinCard.append(el('h2', null, t('Join a server')));
+  const nameIn = inp(on.name, t('your Steam name'));
   nameIn.maxLength = 32;
   nameIn.oninput = () => { on.name = nameIn.value.trim(); evoSave(); };
-  const addrIn = inp('', 'address, e.g. 192.168.1.20 or 31.44.44.53:9750');
-  const addBtn = el('button', 'sm', 'Add');
-  const scanBtn = el('button', 'sm', 'Search this network');
+  const addrIn = inp('', t('address, e.g. 192.168.1.20 or 31.44.44.53:9750'));
+  const addBtn = el('button', 'sm', t('Add'));
+  const scanBtn = el('button', 'sm', t('Search this network'));
   const addRow = el('div', 'row wrap evo-acts');
   addRow.append(addrIn, addBtn, scanBtn);
   const list = el('div', 'list evo-srv-list');
   const detail = el('div', 'evo-srv-detail');
-  joinCard.append(mkf('Driver name', nameIn, 'What other drivers see in their list and in chat.'),
-    el('div', 'tiny dim evo-hint', 'Servers on your network show up by themselves. For one over the internet, '
-      + 'add the address the host gives you.'),
+  joinCard.append(mkf(t('Driver name'), nameIn, t('What other drivers see in their list and in chat.')),
+    el('div', 'tiny dim evo-hint', t('Servers on your network show up by themselves. For one over the internet, add the address the host gives you.')),
     addRow, list, detail);
 
   // address -> { info (the server's answer), from: lan|saved|recent, busy }
@@ -903,16 +898,16 @@ async function evoOnlinePage() {
     r.busy = true;
     const v = await api('evoview/server_info', { addr: a });
     r.busy = false;
-    r.info = v || { ok: false, error: 'no answer' };
+    r.info = v || { ok: false, error: t('no answer') };
     paintList();
     if (picked === a && !detail.contains(document.activeElement)) paintDetail();
   };
   const scan = async () => {
     scanBtn.disabled = true;
-    scanBtn.textContent = 'Searching…';
+    scanBtn.textContent = t('Searching…');
     const v = await api('evoview/discover');
     scanBtn.disabled = false;
-    scanBtn.textContent = 'Search this network';
+    scanBtn.textContent = t('Search this network');
     const found = (v && v.servers) || [];
     found.forEach(s => {
       const r = keep(s.addr, 'lan');
@@ -924,7 +919,7 @@ async function evoOnlinePage() {
   };
   const addAddr = () => {
     let a = addrIn.value.trim().replace(/^evonet:\/\//, '').replace(/\/$/, '');
-    if (!/^[A-Za-z0-9.\-\[\]:]+$/.test(a)) { toast('Type the server address, e.g. 192.168.1.20:9750', true); return; }
+    if (!/^[A-Za-z0-9.\-\[\]:]+$/.test(a)) { toast(t('Type the server address, e.g. 192.168.1.20:9750'), true); return; }
     if (!/[^:]:\d+$/.test(a) || /^\[[^\]]*\]$/.test(a)) a += ':9750';
     if (!on.saved.some(x => x.addr === a)) on.saved.push({ addr: a, label: '' });
     evoSave();
@@ -937,36 +932,36 @@ async function evoOnlinePage() {
   };
   addBtn.onclick = addAddr;
   addrIn.onkeydown = e => { if (e.key === 'Enter') addAddr(); };
-  scanBtn.onclick = async () => { if (!await scan()) toast('No evoview servers answered on this network'); };
+  scanBtn.onclick = async () => { if (!await scan()) toast(t('No evoview servers answered on this network')); };
 
   function paintList() {
     list.innerHTML = '';
     const order = { lan: 0, saved: 1, recent: 2 };
     const all = [...rows.values()].sort((a, b) => order[a.from] - order[b.from]);
     if (!all.length) {
-      list.append(el('div', 'tiny dim evo-empty', 'No servers yet. Search this network, or add an address.'));
+      list.append(el('div', 'tiny dim evo-empty', t('No servers yet. Search this network, or add an address.')));
       return;
     }
     all.forEach(r => {
       const i = r.info || {};
       const row = el('div', 'evo-srv' + (picked === r.addr ? ' on' : ''));
       const up = i.ok;
-      const t = up && i.track ? trackInfo(i.track, i.layout) : null;
+      const tk = up && i.track ? trackInfo(i.track, i.layout) : null;
       const n = up && Array.isArray(i.players) ? i.players.length : (r.lan ? r.lan.players : null);
       const max = (up && i.max) || (r.lan && r.lan.max);
       const name = (up && !i.old && i.name) || (r.lan && r.lan.name) || label(r.addr) || r.addr;
-      const tag = r.from === 'lan' ? (r.lan && r.lan.this_pc ? 'This PC' : 'This network')
-        : r.from === 'saved' ? 'Saved' : 'Recent';
+      const tag = r.from === 'lan' ? (r.lan && r.lan.this_pc ? t('This PC') : t('This network'))
+        : r.from === 'saved' ? t('Saved') : t('Recent');
       const locked = (up && i.password) || (r.lan && r.lan.password);
-      const state = r.busy && !r.info ? 'asking…'
-        : up ? [t ? t.name : '', n != null ? `${n}${max ? '/' + max : ''} driving` : '', i.ping_ms != null ? i.ping_ms + ' ms' : '']
+      const state = r.busy && !r.info ? t('asking…')
+        : up ? [tk ? tk.name : '', n != null ? t('{n} driving', { n: `${n}${max ? '/' + max : ''}` }) : '', i.ping_ms != null ? i.ping_ms + ' ms' : '']
             .filter(Boolean).join(', ')
-        : r.info ? (r.info.error || 'offline') : '';
-      row.innerHTML = `<div class="evo-srv-main"><b>${esc(name)}</b>${locked ? ' <span class="evo-lock" title="Needs a password">&#128274;</span>' : ''}`
+        : r.info ? (r.info.error || t('offline')) : '';
+      row.innerHTML = `<div class="evo-srv-main"><b>${esc(name)}</b>${locked ? ` <span class="evo-lock" title="${esc(t('Needs a password'))}">&#128274;</span>` : ''}`
         + `<div class="tiny ${up ? 'dim' : 'evo-bad'}">${esc(state)}</div></div>`
         + `<span class="pill ${up ? 'on' : 'off'}">${esc(tag)}</span>`;
       const star = el('button', 'sm evo-star', on.saved.some(x => x.addr === r.addr) ? '★' : '☆');
-      star.title = 'Keep this server in the list';
+      star.title = t('Keep this server in the list');
       star.onclick = e => {
         e.stopPropagation();
         const k = on.saved.findIndex(x => x.addr === r.addr);
@@ -975,7 +970,7 @@ async function evoOnlinePage() {
         paintList();
       };
       const del = el('button', 'sm evo-star', '×');
-      del.title = 'Take it off the list';
+      del.title = t('Take it off the list');
       del.onclick = e => {
         e.stopPropagation();
         on.saved = on.saved.filter(x => x.addr !== r.addr);
@@ -998,41 +993,41 @@ async function evoOnlinePage() {
     const i = r.info || {};
     detail.append(el('h3', 'evo-sub', esc((i.ok && !i.old && i.name) || label(r.addr) || r.addr)));
     if (!i.ok) {
-      detail.append(el('div', 'tiny evo-bad', esc(r.busy ? 'Asking the server…' : (i.error || 'No answer yet'))));
+      detail.append(el('div', 'tiny evo-bad', esc(r.busy ? t('Asking the server…') : (i.error || t('No answer yet')))));
       if (!r.busy) {
-        const again = el('button', 'sm', 'Try again');
+        const again = el('button', 'sm', t('Try again'));
         again.onclick = () => ask1(r.addr);
         detail.append(again);
       }
       return;
     }
-    const t = i.track ? trackInfo(i.track, i.layout) : null;
+    const tk = i.track ? trackInfo(i.track, i.layout) : null;
     const allowed = i.cars || [];
     const facts = el('div', 'evo-facts');
     const fact = (k, v) => { if (v) facts.append(el('div', null, `<span class="dim">${esc(k)}</span> ${v}`)); };
-    fact('Address', `<b>${esc(r.addr)}</b>`);
-    if (t) fact('Track', esc(t.name) + (t.installed ? '' : ' <span class="evo-bad">(not installed here)</span>'));
-    if (i.tod) fact('Time', `${String(Math.floor(i.tod[0] / 60) % 24).padStart(2, '0')}:${String(Math.round(i.tod[0] % 60)).padStart(2, '0')}`
-      + (i.tod[1] === 1 ? '' : i.tod[1] === 0 ? ', clock stopped' : `, ${i.tod[1]}x speed`));
-    if (!i.old) fact('Cars', allowed.length ? esc(allowed.map(carName).join(', ')) : 'any car');
-    if (i.uptime != null) fact('Running for', evoUpFor(i.uptime));
+    fact(t('Address'), `<b>${esc(r.addr)}</b>`);
+    if (tk) fact(t('Track'), esc(tk.name) + (tk.installed ? '' : ' <span class="evo-bad">(' + esc(t('not installed here')) + ')</span>'));
+    if (i.tod) fact(t('Time'), `${String(Math.floor(i.tod[0] / 60) % 24).padStart(2, '0')}:${String(Math.round(i.tod[0] % 60)).padStart(2, '0')}`
+      + (i.tod[1] === 1 ? '' : i.tod[1] === 0 ? ', ' + esc(t('clock stopped')) : `, ${esc(t('{n}x speed', { n: i.tod[1] }))}`));
+    if (!i.old) fact(t('Cars'), allowed.length ? esc(allowed.map(carName).join(', ')) : esc(t('any car')));
+    if (i.uptime != null) fact(t('Running for'), evoUpFor(i.uptime));
     detail.append(facts);
     if (i.old) detail.append(el('div', 'tiny dim evo-hint', esc(i.note || '')));
     if (i.motd) detail.append(el('div', 'evo-motd', esc(i.motd)));
     const pl = i.players || [];
     if (pl.length) {
       const tb = el('table', 'evo-tbl');
-      tb.innerHTML = '<thead><tr><th>Driver</th><th>Car</th><th>Laps</th><th>Best</th></tr></thead><tbody>'
+      tb.innerHTML = `<thead><tr><th>${esc(t('Driver'))}</th><th>${esc(t('Car'))}</th><th>${esc(t('Laps'))}</th><th>${esc(t('Best'))}</th></tr></thead><tbody>`
         + pl.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(carName(x.car))}</td><td>${x.laps || 0}</td><td>${evoMs(x.best_ms)}</td></tr>`).join('')
         + '</tbody>';
       detail.append(tb);
     } else if (!i.old) {
-      detail.append(el('div', 'tiny dim evo-hint', 'Nobody is driving right now.'));
+      detail.append(el('div', 'tiny dim evo-hint', t('Nobody is driving right now.')));
     }
     const board = i.board || [];
     if (board.length) {
       const b = el('details', 'evo-more');
-      b.append(el('summary', null, `Best laps (${board.length})`));
+      b.append(el('summary', null, esc(t('Best laps ({n})', { n: board.length }))));
       const tb = el('table', 'evo-tbl');
       tb.innerHTML = '<tbody>' + board.slice(0, 20).map((x, k) =>
         `<tr><td>${k + 1}</td><td>${esc(x.name)}</td><td>${esc(carName(x.car))}</td><td>${evoMs(x.ms)}</td></tr>`).join('') + '</tbody>';
@@ -1042,39 +1037,38 @@ async function evoOnlinePage() {
     // what this PC lacks: the host's ACECM offers its mod content (stock
     // content never - everyone has it)
     const lacking = allowed.filter(id => !carOf(id));
-    if ((t && !t.installed) || lacking.length) {
+    if ((tk && !tk.installed) || lacking.length) {
       const box = el('div', 'evo-lack');
-      box.append(el('div', 'tiny', esc([t && !t.installed ? 'the track (' + t.name + ')' : '',
-        lacking.length ? lacking.length + ' of its cars (' + lacking.map(carName).join(', ') + ')' : '']
-        .filter(Boolean).join(' and ') + ' not installed here.')));
-      const get = el('button', 'sm', 'Get content from the host');
-      get.title = 'Downloads the mod cars and track this server runs from the host’s ACECM, if it shares them';
+      box.append(el('div', 'tiny', esc(t('Not installed here: {what}', { what: [tk && !tk.installed ? t('the track ({name})', { name: tk.name }) : '',
+        lacking.length ? t('{n} of its cars ({names})', { n: lacking.length, names: lacking.map(carName).join(', ') }) : '']
+        .filter(Boolean).join(' · ') }))));
+      const get = el('button', 'sm', t('Get content from the host'));
+      get.title = t('Downloads the mod cars and track this server runs from the host’s ACECM, if it shares them');
       get.onclick = () => {
         const host = r.addr.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
         const port = (r.addr.match(/:(\d+)$/) || [])[1] || '9750';
         contentFrom({ server_ip: host }, 'evonet-' + port);
       };
-      box.append(get, el('div', 'tiny dim evo-hint', 'Mod content only, from a host running ACECM. '
-        + 'Stock Assetto Corsa and EVO content comes from your own games.'));
+      box.append(get, el('div', 'tiny dim evo-hint', t('Mod content only, from a host running ACECM. The games’ own content comes from your copies.')));
       detail.append(box);
     }
     // the car: one the server allows and this PC has
     const usable = cars.filter(c => !allowed.length || allowed.includes(c.id));
     if (!usable.length) {
-      detail.append(el('div', 'tiny evo-bad evo-hint', 'You have none of the cars this server allows.'));
+      detail.append(el('div', 'tiny evo-bad evo-hint', t('You have none of the cars this server allows.')));
       return;
     }
     if (!usable.some(c => c.id === on.car)) on.car = usable[0].id;
     const carSel = selectOf(usable.map(c => [c.id, (c.ac1 ? 'AC1 · ' : '') + (c.label || c.id)]), on.car);
     const livSel = el('select');
     const g = el('div', 'evo-grid');
-    const livF = mkf('Livery', livSel);
-    g.append(mkf('Car', carSel), livF);
+    const livF = mkf(t('Livery'), livSel);
+    g.append(mkf(t('Car'), carSel), livF);
     const paintLiv = () => {
       const c = carOf(carSel.value) || {};
       const sk = c.skins || [];
       livSel.innerHTML = '';
-      [['', 'Default']].concat(sk.map(x => [x, x])).forEach(([v, l]) => {
+      [['', t('Default')]].concat(sk.map(x => [x, x])).forEach(([v, l]) => {
         const o = el('option', null, esc(l)); o.value = v; livSel.append(o);
       });
       livSel.value = sk.includes(on.livery) ? on.livery : '';
@@ -1084,32 +1078,32 @@ async function evoOnlinePage() {
     livSel.onchange = () => { on.livery = livSel.value; evoSave(); };
     detail.append(g);
     paintLiv();
-    const pw = inp(evoOnlinePw.join[r.addr] || '', 'the server’s password', 'password');
+    const pw = inp(evoOnlinePw.join[r.addr] || '', t('the server’s password'), 'password');
     pw.oninput = () => { evoOnlinePw.join[r.addr] = pw.value; };
-    if (i.password) detail.append(mkf('Password', pw));
-    const go = el('button', 'primary', 'Join');
-    if (i.max && pl.length >= i.max) { go.disabled = true; go.textContent = 'Full'; }
+    if (i.password) detail.append(mkf(t('Password'), pw));
+    const go = el('button', 'primary', t('Join'));
+    if (i.max && pl.length >= i.max) { go.disabled = true; go.textContent = t('Full'); }
     go.onclick = () => evoJoin(r.addr, i, carSel.value, livSel.value, pw.value);
     detail.append(go);
   }
 
   async function evoJoin(addr, info, car, livery, pw) {
-    if (info.password && !pw) { toast('This server needs a password', true); return; }
-    const t = evoSplitTrack(info.track, info.layout);
+    if (info.password && !pw) { toast(t('This server needs a password'), true); return; }
+    const at = evoSplitTrack(info.track, info.layout);
     const prof = Object.assign({}, evoProf, { car, livery: livery || '', setup: '' });
-    if (t.track) { prof.track = t.track; prof.layout = t.layout; }
+    if (at.track) { prof.track = at.track; prof.layout = at.layout; }
     delete prof.online;
     const env = Object.assign(evoEnv(['drive']), { EVOVIEW_MP: 'evonet://' + addr });
     if (pw) env.EVOVIEW_MP_PASSWORD = pw;
     if (on.name) env.EVOVIEW_MP_NAME = on.name;
     let res = await api('evoview/launch', { profile: prof, env, no_save: true });
     if (res && res.busy) {
-      if (!await ask('evoview is already running (' + (res.error || '') + ').\n\nStop it and join this server?', 'Join')) return;
+      if (!await ask(t('evoview is already running ({why}).\n\nStop it and join this server?', { why: res.error || '' }), t('Join'))) return;
       res = await api('evoview/launch', { profile: prof, env, no_save: true, replace: true });
     }
-    if (!res || !res.ok) { toast((res && res.error) || 'Could not start evoview', true); return; }
-    if (res.skipped && res.skipped.length) toast('Left out: ' + res.skipped.join(', '), true);
-    toast('Joining ' + ((info && !info.old && info.name) || addr) + '…');
+    if (!res || !res.ok) { toast((res && res.error) || t('Could not open evoview'), true); return; }
+    if (res.skipped && res.skipped.length) toast(t('Left out: {what}', { what: res.skipped.join(', ') }), true);
+    toast(t('Joining {name}…', { name: (info && !info.old && info.name) || addr }));
     if (!addr.startsWith('127.0.0.1:')) {
       on.recent = [addr].concat(on.recent.filter(x => x !== addr)).slice(0, 8);
       evoSave();
@@ -1117,27 +1111,27 @@ async function evoOnlinePage() {
   }
 
   // ---- host -------------------------------------------------------------
-  hostCard.append(el('h2', null, 'Host a server'));
+  hostCard.append(el('h2', null, t('Host a server')));
   const hostForm = el('div');
   const hostLive = el('div');
   hostCard.append(hostForm, hostLive);
 
-  const hname = inp(H.name, 'evoview server');
+  const hname = inp(H.name, t('evoview server'));
   hname.maxLength = 48;
   const trackSel = el('select');
-  [['Assetto Corsa EVO', tracks.filter(t => !t.ac1)], ['Assetto Corsa', tracks.filter(t => t.ac1)]].forEach(([g, ts]) => {
+  [['Assetto Corsa EVO', tracks.filter(x => !x.ac1)], ['Assetto Corsa', tracks.filter(x => x.ac1)]].forEach(([g, ts]) => {
     if (!ts.length) return;
     const og = el('optgroup'); og.label = g;
-    ts.forEach(t => { const o = el('option', null, esc(t.name)); o.value = t.folder; og.append(o); });
+    ts.forEach(x => { const o = el('option', null, esc(x.name)); o.value = x.folder; og.append(o); });
     trackSel.append(og);
   });
-  if (!tracks.some(t => t.folder === H.track)) H.track = (tracks[0] || {}).folder || '';
+  if (!tracks.some(x => x.folder === H.track)) H.track = (tracks[0] || {}).folder || '';
   trackSel.value = H.track;
   const laySel = el('select');
-  const layF = mkf('Layout', laySel);
+  const layF = mkf(t('Layout'), laySel);
   const paintLay = () => {
-    const t = tracks.find(x => x.folder === trackSel.value) || {};
-    const ls = t.layouts || [];
+    const tr = tracks.find(x => x.folder === trackSel.value) || {};
+    const ls = tr.layouts || [];
     laySel.innerHTML = '';
     ls.forEach(l => { const o = el('option', null, esc(l.label || l.id)); o.value = l.id; laySel.append(o); });
     if (!ls.some(l => l.id === H.layout)) H.layout = ls.length ? ls[0].id : '';
@@ -1149,11 +1143,11 @@ async function evoOnlinePage() {
   paintLay();
   const hport = inp(H.port, '', 'number'); hport.min = 1024; hport.max = 65535;
   const hmax = inp(H.max, '', 'number'); hmax.min = 1; hmax.max = 64;
-  const hpw = inp(evoOnlinePw.host, 'leave empty for an open server', 'password');
+  const hpw = inp(evoOnlinePw.host, t('leave empty for an open server'), 'password');
   const htod = inp(H.tod, '', 'time');
-  const hmult = selectOf(EVO_TIME_MULTS, H.time_mult);
-  const hrate = selectOf(EVO_RATES, H.rate);
-  const hmotd = inp(H.motd, 'shown to every driver who joins');
+  const hmult = selectOf(EVO_TIME_MULTS.map(([v, l]) => [v, t(l)]), H.time_mult);
+  const hrate = selectOf(EVO_RATES.map(([v, l]) => [v, t(l)]), H.rate);
+  const hmotd = inp(H.motd, t('shown to every driver who joins'));
   hmotd.maxLength = 200;
   hname.oninput = () => { H.name = hname.value; evoSave(); };
   hport.oninput = () => { H.port = +hport.value || 9750; evoSave(); };
@@ -1164,19 +1158,19 @@ async function evoOnlinePage() {
   hrate.onchange = () => { H.rate = +hrate.value; evoSave(); };
   hmotd.oninput = () => { H.motd = hmotd.value; evoSave(); };
   const grid = el('div', 'evo-grid');
-  grid.append(mkf('Server name', hname), mkf('Track', trackSel), layF, mkf('Port', hport, 'TCP and UDP.'),
-    mkf('Players', hmax), mkf('Password', hpw, 'Not saved: type it each time.'), mkf('Time of day', htod),
-    mkf('Time speed', hmult), mkf('Update rate', hrate, 'How often each car is sent to the others.'));
+  grid.append(mkf(t('Server name'), hname), mkf(t('Track'), trackSel), layF, mkf(t('Port'), hport, 'TCP · UDP'),
+    mkf(t('Players'), hmax), mkf(t('Password'), hpw, t('Not saved: type it each time.')), mkf(t('Time of day'), htod),
+    mkf(t('Time speed'), hmult), mkf(t('Update rate'), hrate, t('How often each car is sent to the others.')));
 
   // allowed cars
   const anyCar = el('input'); anyCar.type = 'checkbox'; anyCar.checked = !H.cars.length;
   const anyL = el('label', 'chk');
-  anyL.append(anyCar, el('span', 'name', 'Any car (untick to choose which)'));
-  const carFind = inp('', 'filter cars…');
+  anyL.append(anyCar, el('span', 'name', t('Any car (untick to choose which)')));
+  const carFind = inp('', t('Filter cars…'), 'search');
   const carList = el('div', 'list evo-carlist');
   const carCount = el('div', 'tiny dim evo-hint');
   const carBtns = el('div', 'row wrap evo-acts');
-  const allShown = el('button', 'sm', 'Tick shown'), noneBtn = el('button', 'sm', 'Clear');
+  const allShown = el('button', 'sm', t('Tick shown')), noneBtn = el('button', 'sm', t('Untick all'));
   carBtns.append(carFind, allShown, noneBtn);
   const carBox = el('div');
   carBox.append(carBtns, carList, carCount);
@@ -1192,13 +1186,13 @@ async function evoOnlinePage() {
       const cb = el('input'); cb.type = 'checkbox'; cb.checked = H.cars.includes(c.id);
       cb.onchange = () => {
         H.cars = cb.checked ? H.cars.concat(c.id) : H.cars.filter(x => x !== c.id);
-        carCount.textContent = H.cars.length + ' car(s) allowed';
+        carCount.textContent = t('{n} car(s) allowed', { n: H.cars.length });
         evoSave();
       };
       l.append(cb, el('span', 'name', esc(c.label || c.id)), el('span', 'id', c.ac1 ? 'AC1' : 'EVO'));
       carList.append(l);
     });
-    carCount.textContent = H.cars.length + ' car(s) allowed';
+    carCount.textContent = t('{n} car(s) allowed', { n: H.cars.length });
   };
   anyCar.onchange = () => {
     if (anyCar.checked) H.cars = [];
@@ -1210,22 +1204,20 @@ async function evoOnlinePage() {
   noneBtn.onclick = () => { H.cars = []; paintCars(); evoSave(); };
   paintCars();
 
-  const startBtn = el('button', 'primary', 'Start server');
+  const startBtn = el('button', 'primary', t('Start server'));
   const hostNote = el('div', 'tiny dim evo-hint',
-    'Windows may ask to let evoview through the firewall the first time: allow it, or nobody else can join. '
-    + 'Your router is asked to open the port by itself (UPnP, Settings); if it cannot, forward TCP and UDP on it yourself. '
-    + 'Mod cars and tracks the server runs are offered to players who lack them.');
-  hostForm.append(grid, el('h3', 'evo-sub', 'Allowed cars'), anyL, carBox, mkf('Welcome message', hmotd), startBtn, hostNote);
+    t('Windows may ask to let evoview through the firewall the first time: allow it, or nobody else can join. Your router is asked to open the port by itself (UPnP, Settings); if it cannot, forward TCP and UDP on it yourself. Mod cars and tracks the server runs are offered to players who lack them.'));
+  hostForm.append(grid, el('h3', 'evo-sub', t('Allowed cars')), anyL, carBox, mkf(t('Welcome message'), hmotd), startBtn, hostNote);
 
   startBtn.onclick = async () => {
-    if (!H.track) { toast('Pick a track first', true); return; }
-    if (!anyCar.checked && !H.cars.length) { toast('Tick at least one car, or allow any car', true); return; }
+    if (!H.track) { toast(t('Pick a track first'), true); return; }
+    if (!anyCar.checked && !H.cars.length) { toast(t('Tick at least one car, or allow any car'), true); return; }
     startBtn.disabled = true;
     const r = await api('evoview/host', { track: H.track, layout: H.layout || '', name: hname.value,
       port: +hport.value || 9750, max: +hmax.value || 16, password: hpw.value, tod: H.tod, time_mult: H.time_mult,
       rate: H.rate, cars: anyCar.checked ? [] : H.cars, motd: hmotd.value });
     startBtn.disabled = false;
-    if (!r || !r.ok) { toast((r && r.error) || 'Could not start the server', true); return; }
+    if (!r || !r.ok) { toast((r && r.error) || t('Could not start the server'), true); return; }
     paintHost(await api('evoview/host_state'));
   };
 
@@ -1234,61 +1226,60 @@ async function evoOnlinePage() {
     const run = !!hs.running;
     hostForm.style.display = run ? 'none' : '';
     hostLive.innerHTML = '';
-    if (!run && hs.stopped) hostLive.append(el('div', 'tiny evo-bad evo-hint', 'The server stopped: ' + esc(hs.stopped)));
+    if (!run && hs.stopped) hostLive.append(el('div', 'tiny evo-bad evo-hint', esc(t('The server stopped: {why}', { why: hs.stopped }))));
     if (run) {
       const i = hs.info || {};
-      const t = trackInfo(hs.track, i.layout);
+      const tk = trackInfo(hs.track, i.layout);
       const pl = i.players || [];
       hostLive.append(el('div', 'evo-live-head',
-        `<b>${esc(hs.name || '')}</b> <span class="pill on">running</span><div class="tiny dim">${esc(t.name)}, `
-        + `${pl.length || hs.players || 0}${i.max ? '/' + i.max : ''} driving, up ${evoUpFor(hs.seconds)}`
-        + `${i.password ? ', password' : ''}${(i.cars || []).length ? ', ' + i.cars.length + ' car(s) allowed' : ', any car'}</div>`));
+        `<b>${esc(hs.name || '')}</b> <span class="pill on">${esc(t('running'))}</span><div class="tiny dim">${esc(tk.name)}, `
+        + esc(t('{n} driving', { n: `${pl.length || hs.players || 0}${i.max ? '/' + i.max : ''}` }) + ', ' + t('up {time}', { time: evoUpFor(hs.seconds) })
+          + (i.password ? ', ' + t('with password') : '') + ', ' + ((i.cars || []).length ? t('{n} car(s) allowed', { n: i.cars.length }) : t('any car'))) + '</div>'));
       // the address to give out
       const share = el('div', 'evo-share');
       if (hs.lan) {
-        const b = el('button', 'sm', 'Copy');
-        b.onclick = () => navigator.clipboard.writeText(hs.lan).then(() => toast('Copied ' + hs.lan));
+        const b = el('button', 'sm', t('Copy'));
+        b.onclick = () => navigator.clipboard.writeText(hs.lan).then(() => toast(t('Copied {what}', { what: hs.lan })));
         const row = el('div', 'row wrap evo-acts');
-        row.append(el('span', null, `Address on your network: <b>${esc(hs.lan)}</b>`), b);
+        row.append(el('span', null, `${esc(t('Address on your network:'))} <b>${esc(hs.lan)}</b>`), b);
         share.append(row);
       }
       // over the internet: UPnP opened the port, or the host forwards it
       const u = hs.upnp;
       if (hs.public && u && u.ok) {
-        const b = el('button', 'sm', 'Copy');
-        b.onclick = () => navigator.clipboard.writeText(hs.public).then(() => toast('Copied ' + hs.public));
+        const b = el('button', 'sm', t('Copy'));
+        b.onclick = () => navigator.clipboard.writeText(hs.public).then(() => toast(t('Copied {what}', { what: hs.public })));
         const row = el('div', 'row wrap evo-acts');
-        row.append(el('span', null, `Over the internet: <b>${esc(hs.public)}</b>`), b);
-        share.append(row, el('div', 'tiny dim evo-hint', `Your router opened port ${hs.port} by itself (UPnP${u.router ? ', ' + esc(u.router) : ''}). `
-          + 'Players on your network find the server under Search this network.'));
+        row.append(el('span', null, `${esc(t('Over the internet:'))} <b>${esc(hs.public)}</b>`), b);
+        share.append(row, el('div', 'tiny dim evo-hint', esc(t('Your router opened port {port} by itself (UPnP{router}). Players on your network find the server under Search this network.',
+          { port: hs.port, router: u.router ? ', ' + u.router : '' }))));
       } else if (hs.upnp_wanted && !u) {
-        share.append(el('div', 'tiny dim evo-hint', 'Asking your router to open the port (UPnP)…'));
+        share.append(el('div', 'tiny dim evo-hint', t('Asking your router to open the port (UPnP)…')));
       } else {
-        share.append(el('div', 'tiny dim evo-hint', (u && u.error ? `Your router did not open the port by itself: ${esc(u.error)}. ` : '')
-          + `For players outside your network, forward TCP and UDP ${hs.port} on your router to this PC and give them `
-          + `your public address with port ${hs.port}` + (u && u.external_ip ? ` (<b>${esc(u.external_ip)}:${hs.port}</b>)` : '') + '. '
-          + 'Players on your network find the server under Search this network.'));
+        share.append(el('div', 'tiny dim evo-hint', (u && u.error ? esc(t('Your router did not open the port by itself: {why}.', { why: u.error })) + ' ' : '')
+          + esc(t('For players outside your network, forward TCP and UDP {port} on your router to this PC and give them your public address with port {port}.', { port: hs.port }))
+          + (u && u.external_ip ? ` (<b>${esc(u.external_ip)}:${esc(hs.port)}</b>)` : '') + ' '
+          + esc(t('Players on your network find the server under Search this network.'))));
       }
       if (hs.sharing) {
-        share.append(el('div', 'tiny dim evo-hint', 'Players who lack this server’s mod cars or track can download them from you '
-          + '(Get content on their Online page). Stock content is never shared.'));
+        share.append(el('div', 'tiny dim evo-hint', t('Players who lack this server’s mod cars or track can download them from you (Get content on their Online page). The game’s own content is never shared.')));
       }
       hostLive.append(share);
       // drivers
       if (pl.length) {
         const tb = el('table', 'evo-tbl');
-        tb.innerHTML = '<thead><tr><th>Driver</th><th>Car</th><th>Laps</th><th>Last</th><th>Best</th><th>On for</th><th></th></tr></thead>';
+        tb.innerHTML = `<thead><tr><th>${esc(t('Driver'))}</th><th>${esc(t('Car'))}</th><th>${esc(t('Laps'))}</th><th>${esc(t('Last'))}</th><th>${esc(t('Best'))}</th><th>${esc(t('On for'))}</th><th></th></tr></thead>`;
         const body = el('tbody');
         pl.forEach(x => {
           const tr = el('tr');
           tr.innerHTML = `<td>${esc(x.name)}</td><td>${esc(carName(x.car))}</td><td>${x.laps || 0}</td>`
             + `<td>${evoMs(x.last_ms)}</td><td>${evoMs(x.best_ms)}</td><td>${evoUpFor(x.secs)}</td>`;
           const td = el('td');
-          const k = el('button', 'sm', 'Kick');
+          const k = el('button', 'sm', t('Kick'));
           k.onclick = async () => {
-            if (!await ask(`Kick ${x.name}?`, 'Kick')) return;
+            if (!await ask(t('Kick {name}?', { name: x.name }), t('Kick'))) return;
             const r = await api('evoview/host_admin', { cmd: 'kick', id: x.id });
-            if (!r || !r.ok) toast((r && r.error) || 'Could not kick', true);
+            if (!r || !r.ok) toast((r && r.error) || t('Could not kick'), true);
             paintHost(await api('evoview/host_state'));
           };
           td.append(k); tr.append(td); body.append(tr);
@@ -1296,42 +1287,42 @@ async function evoOnlinePage() {
         tb.append(body);
         hostLive.append(tb);
       } else {
-        hostLive.append(el('div', 'tiny dim evo-hint', hs.info ? 'Nobody has joined yet.'
-          : `${hs.players || 0} driver(s). Update tools\\evoview.exe for the driver list, laps and kick.`));
+        hostLive.append(el('div', 'tiny dim evo-hint', hs.info ? t('Nobody has joined yet.')
+          : esc(t('{n} driver(s). Update tools\\evoview.exe for the driver list, laps and kick.', { n: hs.players || 0 }))));
       }
       const board = i.board || [];
       if (board.length) {
-        hostLive.append(el('h3', 'evo-sub', 'Best laps'));
+        hostLive.append(el('h3', 'evo-sub', t('Best laps')));
         const tb = el('table', 'evo-tbl');
         tb.innerHTML = '<tbody>' + board.slice(0, 10).map((x, k) =>
           `<tr><td>${k + 1}</td><td>${esc(x.name)}</td><td>${esc(carName(x.car))}</td><td>${evoMs(x.ms)}</td></tr>`).join('') + '</tbody>';
         hostLive.append(tb);
       }
       // message everyone
-      const say = inp('', 'message to every driver');
+      const say = inp('', t('message to every driver'));
       say.maxLength = 200;
-      const sayBtn = el('button', 'sm', 'Send');
+      const sayBtn = el('button', 'sm', t('Send'));
       const send = async () => {
         if (!say.value.trim()) return;
         const r = await api('evoview/host_admin', { cmd: 'say', text: say.value.trim() });
-        if (!r || !r.ok) { toast((r && r.error) || 'Could not send', true); return; }
+        if (!r || !r.ok) { toast((r && r.error) || t('Could not send'), true); return; }
         say.value = '';
-        toast('Sent');
+        toast(t('Sent'));
       };
       sayBtn.onclick = send;
       say.onkeydown = e => { if (e.key === 'Enter') send(); };
       const sayRow = el('div', 'row wrap evo-acts');
       sayRow.append(say, sayBtn);
       hostLive.append(sayRow);
-      const meBtn = el('button', 'primary', 'Join my server');
-      const stopBtn = el('button', 'sm', 'Stop server');
+      const meBtn = el('button', 'primary', t('Join my server'));
+      const stopBtn = el('button', 'sm', t('Stop server'));
       meBtn.onclick = () => {
         const allowed = i.cars || [];
         const car = !allowed.length || allowed.includes(on.car) ? on.car : allowed[0];
         evoJoin('127.0.0.1:' + (hs.port || 9750), Object.assign({ track: hs.track }, i), car, on.livery, evoOnlinePw.host);
       };
       stopBtn.onclick = async () => {
-        if (pl.length && !await ask(`${pl.length} driver(s) are on. Stop the server?`, 'Stop')) return;
+        if (pl.length && !await ask(t('{n} driver(s) are on. Stop the server?', { n: pl.length }), t('Stop'))) return;
         await api('evoview/host_stop', {});
         paintHost(await api('evoview/host_state'));
       };
@@ -1342,7 +1333,7 @@ async function evoOnlinePage() {
     const log = (hs.log || '').trim();
     if (log && (run || hs.stopped)) {
       const lg = el('details', 'evo-more');
-      lg.append(el('summary', null, 'Server log'));
+      lg.append(el('summary', null, t('Server log')));
       const pre = el('pre', 'log evo-log');
       pre.textContent = log;
       lg.append(pre);
@@ -1408,16 +1399,16 @@ const evoRepDate = r => {
   const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)$/.exec((r.parsed || {}).date || '');
   return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) : null;
 };
-const evoWhen = d => d ? `${d.getDate()} ${EVO_MON[d.getMonth()]} ${d.getFullYear()}, `
+const evoWhen = d => d ? `${d.getDate()} ${t(EVO_MON[d.getMonth()])} ${d.getFullYear()}, `
   + `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '';
 // the list's date headings: Today, Yesterday, then the month
 const evoDayGroup = d => {
-  if (!d) return 'Undated';
+  if (!d) return t('Undated');
   const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((day(new Date()) - day(d)) / 864e5);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Yesterday';
-  return EVO_MONTH[d.getMonth()] + ' ' + d.getFullYear();
+  if (diff === 0) return t('Today');
+  if (diff === 1) return t('Yesterday');
+  return t(EVO_MONTH[d.getMonth()]) + ' ' + d.getFullYear();
 };
 // a track picture, or a drawn track outline where there is none
 function evoTrackThumb(t, cls) {
@@ -1441,7 +1432,7 @@ async function evoReplaysPage() {
   const p = $('#page');
   p.innerHTML = '';
   if (!d || !d.ok) {
-    p.append(el('div', 'err', esc((d && d.error) || 'Replays are not available')));
+    p.append(el('div', 'err', esc((d && d.error) || t('Replays are not available'))));
     return;
   }
   if (cat && cat.ok) {
@@ -1449,8 +1440,7 @@ async function evoReplaysPage() {
     evoEnvSet = new Set(cat.env || []);
   }
   if (!d.exe) {
-    p.append(el('div', 'err', 'evoview.exe not found. Put it in the tools folder next to '
-      + 'ACECM, or set viewer_exe in Settings.'));
+    p.append(el('div', 'err', t('evoview.exe not found. Put it in the tools folder next to ACECM, or set viewer_exe in Settings.')));
   }
   const reps = d.replays || [];
   const tracks = (cat && cat.tracks) || d.tracks || [];
@@ -1484,45 +1474,46 @@ async function evoReplaysPage() {
   const head = el('div', 'row wrap evo-rep-head');
   const search = el('input');
   search.type = 'search';
-  search.placeholder = 'Filter by track, car or date…';
+  search.placeholder = t('Filter by track, car or date…');
   search.value = evoRepFilter.q;
   const fsel = el('select');
-  [['all', 'All replays'], ['saved', 'Saved'], ['recent', 'Recent (kept by the game)']].forEach(([v, l]) => {
-    const o = el('option', null, l);
+  [['all', t('All replays')], ['saved', t('Saved')], ['recent', t('Recent (kept by the game)')]].forEach(([v, l]) => {
+    const o = el('option', null, esc(l));
     o.value = v;
     if (evoRepFilter.folder === v) o.selected = true;
     fsel.append(o);
   });
-  const openBtn = el('button', 'sm', 'Open folder');
+  const openBtn = el('button', 'sm', t('Open folder'));
   openBtn.onclick = () => api('evoview/replay_folder', {});
-  head.append(el('h2', 'grow', 'Replays'), fsel, openBtn);
+  head.append(search, fsel, openBtn);
+  search.style.flex = '1 1 220px';
   const list = el('div', 'list drive-list evo-rep-rows');
   const reading = el('div', 'tiny dim evo-rep-reading');
-  listCol.append(head, search, reading, list);
+  listCol.append(head, reading, list);
 
   const rowOf = {};
   function rowText(r) {
     const pr = r.parsed || {}, inf = r.info || {};
-    const t = trackOf(r);
+    const tk = trackOf(r);
     const n = (inf.cars || []).length;
-    const sub = [evoWhen(evoRepDate(r)), pr.kind,
-                 pr.car === 'spectator' ? 'spectating' : carLabel(pr.car),
+    const sub = [evoWhen(evoRepDate(r)), pr.kind ? t(pr.kind) : '',
+                 pr.car === 'spectator' ? t('spectating') : carLabel(pr.car),
                  inf.captured ? evoDur(inf.captured) : '',
-                 n > 1 ? n + ' cars' : '', evoMb(r.size)].filter(Boolean).join(' · ');
-    return { title: (t && t.name) || pr.track_name || r.name, sub, t };
+                 n > 1 ? t('{n} cars', { n }) : '', evoMb(r.size)].filter(Boolean).join(' · ');
+    return { title: (tk && tk.name) || pr.track_name || r.name, sub, track: tk };
   }
   function paintRow(r) {
     const row = rowOf[r.path];
     if (!row) return;
-    const { title, sub, t } = rowText(r);
+    const { title, sub, track } = rowText(r);
     row.innerHTML = '';
-    const img = evoTrackThumb(t);
+    const img = evoTrackThumb(track);
     const tx = el('div', 'grow');
     tx.innerHTML = `<div class="name">${esc(title)}</div><div class="tiny dim">${esc(sub)}</div>`;
     row.append(img, tx);
-    if (r.folder === 'recent') row.append(el('span', 'pill', 'recent'));
-    if (r.info && r.info.ok === false) row.append(el('span', 'pill warn', 'unreadable'));
-    else if (t && t.missing) row.append(el('span', 'pill warn', 'track not installed'));
+    if (r.folder === 'recent') row.append(el('span', 'pill', t('recent')));
+    if (r.info && r.info.ok === false) row.append(el('span', 'pill warn', t('unreadable')));
+    else if (track && track.missing) row.append(el('span', 'pill warn', t('track not installed')));
     row.classList.toggle('on', r.path === evoRepSel);
   }
   function paintList() {
@@ -1532,11 +1523,10 @@ async function evoReplaysPage() {
     const hits = reps.filter(r => (fsel.value === 'all' || r.folder === fsel.value)
       && (!q || (r.name + ' ' + rowText(r).title + ' ' + rowText(r).sub).toLowerCase().includes(q)));
     if (!reps.length) {
-      list.append(el('div', 'empty', 'No replays yet. Save one in the game (the replay screen after '
-        + 'a session) and it shows here.'));
+      list.append(el('div', 'empty', t('No replays yet. Save one in the game (the replay screen after a session) and it shows here.')));
       return;
     }
-    if (!hits.length) { list.append(el('div', 'empty', 'No matches')); return; }
+    if (!hits.length) { list.append(el('div', 'empty', t('No matches'))); return; }
     let group = null;
     hits.forEach(r => {
       const g = evoDayGroup(evoRepDate(r));
@@ -1564,25 +1554,27 @@ async function evoReplaysPage() {
   fsel.onchange = paintList;
 
   // ---- the chosen replay ----------------------------------------------------
-  goCol.append(el('h2', null, 'Replay'));
   const tile = el('div', 'drive-pick evo-rep-tile');
   const facts = el('div', 'evo-rep-facts');
   const startBox = el('div');
   const knobBox = el('div');
-  const goBtn = el('button', 'primary go-btn', 'Watch in evoview');
+  const goBtn = el('button', 'primary go-btn', t('Watch in evoview'));
   const status = el('div', 'drive-status tiny dim');
   const acts = el('div', 'row wrap evo-acts');
-  const stopBtn = el('button', 'sm', 'Stop evoview');
-  const showBtn = el('button', 'sm', 'Show file');
+  const stopBtn = el('button', 'sm', t('Stop evoview'));
+  const showBtn = el('button', 'sm', t('Show file'));
   acts.append(stopBtn, showBtn);
   const keys = el('details', 'evo-more');
-  keys.append(el('summary', null, 'Keys while watching'));
+  keys.append(el('summary', null, t('Keys while watching')));
   const kl = el('ul', 'tiny evo-rep-keys');
-  EVO_REPLAY_KEYS.forEach(k => kl.append(el('li', null, esc(k))));
+  EVO_REPLAY_KEYS.forEach(k => kl.append(el('li', null, esc(t(k)))));
   keys.append(kl);
   const logBox = el('pre', 'log evo-log');
   logBox.hidden = true;
-  goCol.append(tile, facts, startBox, knobBox, goBtn, status, acts, keys, logBox);
+  // upscaler and render scale: set once, folded away
+  const picture = el('details', 'evo-more');
+  picture.append(el('summary', null, t('Picture: upscaler and render scale')), knobBox);
+  goCol.append(tile, facts, goBtn, status, acts, startBox, picture, keys, logBox);
   evoKnobs(knobBox, 'graphics', { groups: ['Upscaler'], noLater: true });
   let startAt = 0;
 
@@ -1593,33 +1585,33 @@ async function evoReplaysPage() {
     facts.innerHTML = '';
     startBox.innerHTML = '';
     if (!r) {
-      evoTile(tile, '', 'Pick a replay', 'from the list', () => {});
+      evoTile(tile, '', t('Pick a replay'), t('from the list'), () => {});
       tile.title = '';
       return;
     }
-    const { title, t } = rowText(r);
+    const { title, track } = rowText(r);
     const pr = r.parsed || {}, inf = r.info || {};
-    evoTile(tile, t && !t.missing ? evoTrackImg(t.folder) : '', title,
-      [evoWhen(evoRepDate(r)), pr.kind].filter(Boolean).join(' · '), () => {});
+    evoTile(tile, track && !track.missing ? evoTrackImg(track.folder) : '', title,
+      [evoWhen(evoRepDate(r)), pr.kind ? t(pr.kind) : ''].filter(Boolean).join(' · '), () => {});
     tile.title = '';
     const add = (k, v) => { if (v) facts.append(el('div', 'evo-rep-fact', `<span class="dim">${esc(k)}</span><span>${esc(v)}</span>`)); };
-    add('Recorded with', pr.car === 'spectator' ? 'spectator camera' : carLabel(pr.car || inf.model));
+    add(t('Recorded with'), pr.car === 'spectator' ? t('spectator camera') : carLabel(pr.car || inf.model));
     if (inf.captured) {
-      add('Motion recorded', evoDur(inf.captured)
-        + (inf.duration && inf.duration > inf.captured + 30 ? ` (the last part of a ${evoDur(inf.duration)} session)` : ''));
+      add(t('Motion recorded'), evoDur(inf.captured)
+        + (inf.duration && inf.duration > inf.captured + 30 ? ' (' + t('the last part of a {time} session', { time: evoDur(inf.duration) }) + ')' : ''));
     }
     if (inf.cars && inf.cars.length) {
       const count = {};
       inf.cars.forEach(c => { count[c.model] = (count[c.model] || 0) + 1; });
       const line = Object.entries(count).sort((a, b) => b[1] - a[1])
         .map(([m, n]) => (n > 1 ? n + ' × ' : '') + carLabel(m)).join(', ');
-      add(inf.cars.length === 1 ? 'Car' : inf.cars.length + ' cars', line);
+      add(inf.cars.length === 1 ? t('Car') : t('{n} cars', { n: inf.cars.length }), line);
       const missing = [...new Set(inf.cars.map(c => c.model))].filter(m => cars.length && !carOf(m));
-      if (missing.length) add('Not installed', missing.join(', ') + ' (shown with a stand-in)');
+      if (missing.length) add(t('Not installed'), missing.join(', ') + ' (' + t('shown with a stand-in') + ')');
     }
-    if (t && t.missing) add('Track', `${t.folder} is not installed - evoview cannot play this one`);
-    if (inf.ok === false) add('Problem', inf.error || 'evoview could not read this replay');
-    add('File', evoMb(r.size) + (r.folder === 'recent' ? ' · recent, the game replaces these' : ''));
+    if (track && track.missing) add(t('Track'), t('{name} is not installed: evoview cannot play this one', { name: track.folder }));
+    if (inf.ok === false) add(t('Problem'), inf.error || t('evoview could not read this replay'));
+    add(t('File'), evoMb(r.size) + (r.folder === 'recent' ? ' · ' + t('recent, the game replaces these') : ''));
     // where to start: the captured motion in steps
     if (inf.captured > 20) {
       const s = el('input');
@@ -1630,7 +1622,7 @@ async function evoReplaysPage() {
       startAt = Math.min(startAt, inf.captured);
       s.value = startAt;
       const lab = el('span');
-      const show = () => { lab.textContent = 'Start at ' + (startAt ? evoDur(startAt) : 'the beginning'); };
+      const show = () => { lab.textContent = startAt ? t('Start at {time}', { time: evoDur(startAt) }) : t('Start at the beginning'); };
       s.oninput = () => { startAt = Number(s.value); show(); };
       show();
       const l = el('label', 'f evo-range');
@@ -1639,23 +1631,23 @@ async function evoReplaysPage() {
     } else {
       startAt = 0;
     }
-    goBtn.disabled = !r || (t && t.missing) || inf.ok === false;
+    goBtn.disabled = !r || (track && track.missing) || inf.ok === false;
   }
 
   // ---- evoview's state (shared with Drive: one evoview at a time) ----------
   function paintState(s) {
     s = s || {};
     const busy = s.state === 'starting' || s.state === 'running';
-    goBtn.textContent = busy ? 'Watching…' : 'Watch in evoview';
+    goBtn.textContent = busy ? t('Watching…') : t('Watch in evoview');
     stopBtn.hidden = !busy;
     const lines = {
-      starting: `Loading ${s.what || ''}…`,
-      running: `${s.what || 'evoview'} · ${s.seconds || 0} s · Esc in evoview quits`,
+      starting: t('Loading {what}…', { what: s.what || '' }),
+      running: `${s.what || 'evoview'} · ${s.seconds || 0} s · ${t('Esc in evoview quits')}`,
       exited: '',
       idle: '',
     };
     if (s.state === 'error') {
-      status.innerHTML = `<b>evoview could not start ${esc(s.what || '')}</b><br>${esc(s.detail || '')}`;
+      status.innerHTML = `<b>${esc(t('evoview could not start {what}', { what: s.what || '' }))}</b><br>${esc(s.detail || '')}`;
       status.style.color = 'var(--red)';
     } else {
       status.textContent = lines[s.state] || '';
@@ -1682,12 +1674,11 @@ async function evoReplaysPage() {
                                                     replace: !!replace });
     goBtn.disabled = false;
     if (res && res.busy) {
-      if (await ask('evoview is already running (' + (res.error || '') + ').\n\nStop it and '
-                    + 'watch this replay instead?', 'Restart')) play(true);
+      if (await ask(t('evoview is already running ({why}).\n\nStop it and watch this replay instead?', { why: res.error || '' }), t('Restart'))) play(true);
       return;
     }
-    if (!res || !res.ok) { paintState({ state: 'error', detail: (res && res.error) || 'launch failed' }); return; }
-    if (res.skipped && res.skipped.length) toast('Left out: ' + res.skipped.join(', '), true);
+    if (!res || !res.ok) { paintState({ state: 'error', detail: (res && res.error) || t('launch failed') }); return; }
+    if (res.skipped && res.skipped.length) toast(t('Left out: {what}', { what: res.skipped.join(', ') }), true);
     paintState({ state: 'starting', what: res.what });
     watchState();
   }
@@ -1713,18 +1704,18 @@ async function evoReplaysPage() {
       let n = 0, bytes = 0;
       while (n < todo.length && n < 6 && (n === 0 || bytes + todo[n].size < 300e6)) bytes += todo[n++].size;
       const batch = todo.slice(0, n);
-      reading.textContent = `Reading replays… ${done} of ${total}`;
+      reading.textContent = t('Reading replays… {n} of {total}', { n: done, total });
       const res = await api('evoview/replay_info', { paths: batch.map(r => r.path) });
       if (!res || !res.ok) {
         // a timeout still finishes (and caches) on the backend: ask again
-        if (res && /timed out/.test(res.error || '') && ++tries < 4) continue;
-        reading.textContent = (res && res.error) || 'Could not read the replays';
+        if (res && (res.timeout || /timed out/.test(res.error || '')) && ++tries < 4) continue;
+        reading.textContent = (res && res.error) || t('Could not read the replays');
         return;
       }
       tries = 0;
       todo.splice(0, n);
       batch.forEach(r => {
-        r.info = (res.info || {})[r.path] || { ok: false, error: 'not read' };
+        r.info = (res.info || {})[r.path] || { ok: false, error: t('not read') };
         paintRow(r);
         if (r.path === evoRepSel) paintSel();
       });
@@ -1749,7 +1740,7 @@ async function evoControlsPage() {
     api('evoview/caps?t=' + encodeURIComponent(tokens)), api('config')]);
   const p = $('#page');
   p.innerHTML = '';
-  if (!c || !c.ok) { p.append(el('div', 'err', esc((c && c.error) || 'cannot read the controls'))); return; }
+  if (!c || !c.ok) { p.append(el('div', 'err', esc((c && c.error) || t('Cannot read the controls')))); return; }
   evoProf = evoProfile(cfg && cfg.evoview);
   evoEnvSet = new Set((caps && caps.env) || []);
   const has = (caps && caps.has) || {};
@@ -1772,14 +1763,12 @@ async function evoControlsPage() {
   };
 
   async function wizard(roles, what) {
-    if (!await ask('evoview’s wheel setup opens in a console window. Follow its '
-      + 'prompts there: for each control, rest then move, pressing Enter each time.\n\n'
-      + (roles.length ? 'Only ' + what + ' is asked for; the rest of wheel.cfg is kept.'
-                      : 'This walks through every control and replaces wheel.cfg.'),
-      'Open setup')) return;
+    if (!await ask(t('evoview’s wheel setup opens in a console window. Follow its prompts there: for each control, rest then move, pressing Enter each time.') + '\n\n'
+      + (roles.length ? t('Only {what} is asked for; the rest of wheel.cfg is kept.', { what }) : t('This walks through every control and replaces wheel.cfg.')),
+      t('Open setup'))) return;
     const r = await api('evoview/wheel_setup', { roles });
     if (r && r.ok) {
-      toast('Wheel setup is open in its own window - come back here when it says saved');
+      toast(t('Wheel setup is open in its own window: come back here when it says saved'));
       // wheel.cfg changes when the wizard finishes; look again on return
       addEventListener('focus', () => { if (_page === 'evocontrols') evoControlsPage(); }, { once: true });
     }
@@ -1787,44 +1776,40 @@ async function evoControlsPage() {
 
   // ---- wheel --------------------------------------------------------------
   const wc = el('div', 'card');
-  wc.append(el('h2', null, 'Wheel'));
-  wc.append(el('div', 'tiny dim', 'evoview reads its own mapping, <code>'
-    + esc(c.wheel_cfg) + '</code>, written by its wheel setup. Buttons are DirectInput '
-    + 'numbers counted from 0, the same as the game’s controls file.'));
+  wc.append(el('h2', null, t('Wheel')));
+  wc.append(el('div', 'tiny dim', t('evoview reads its own mapping, <code>{file}</code>, written by its wheel setup. Button numbers count from 0, as in the game’s controls file.', { file: esc(c.wheel_cfg) })));
   const dl = el('div', 'evo-devs');
-  if (!devs.length) dl.append(el('div', 'tiny dim', 'No game controller is answering right now.'));
+  if (!devs.length) dl.append(el('div', 'tiny dim', t('No game controller is answering right now.')));
   devs.forEach(dv => {
     const used = cfgDevs.some(n => n.toLowerCase() === dv.name.toLowerCase());
     dl.append(el('div', 'evo-dev', `<span class="pill ${used ? 'on' : 'off'}"><i class="dot"></i>`
-      + `${used ? 'mapped' : 'connected'}</span> <b>${esc(dv.name)}</b> `
-      + `<span class="tiny dim">${dv.axes} axes · ${dv.buttons} buttons · VID ${esc(dv.vid)} PID ${esc(dv.pid)}</span>`));
+      + `${esc(used ? t('mapped') : t('connected'))}</span> <b>${esc(dv.name)}</b> `
+      + `<span class="tiny dim">${esc(t('{n} axes', { n: dv.axes }))} · ${esc(t('{n} buttons', { n: dv.buttons }))} · VID ${esc(dv.vid)} PID ${esc(dv.pid)}</span>`));
   });
   cfgDevs.filter(n => !devs.some(dv => dv.name.toLowerCase() === n.toLowerCase())).forEach(n => {
-    dl.append(el('div', 'evo-dev', '<span class="pill warn"><i class="dot"></i>not found</span> '
-      + `<b>${esc(n)}</b> <span class="tiny dim">in wheel.cfg, not connected</span>`));
+    dl.append(el('div', 'evo-dev', '<span class="pill warn"><i class="dot"></i>' + esc(t('not found')) + '</span> '
+      + `<b>${esc(n)}</b> <span class="tiny dim">${esc(t('in wheel.cfg, not connected'))}</span>`));
   });
   wc.append(dl);
   const wrow = el('div', 'row wrap');
   wrow.style.marginTop = '10px';
-  const full = el('button', 'sm primary', c.exists ? 'Run wheel setup again…' : 'Run wheel setup…');
+  const full = el('button', 'sm primary', c.exists ? t('Run wheel setup again…') : t('Run wheel setup…'));
   full.disabled = busy;
-  full.onclick = () => wizard([], 'everything');
+  full.onclick = () => wizard([], t('everything'));
   wrow.append(full);
-  if (busy) wrow.append(el('span', 'tiny dim', 'Stop the drive first: the setup needs the wheel to itself.'));
+  if (busy) wrow.append(el('span', 'tiny dim', t('Stop the drive first: the setup needs the wheel to itself.')));
   wc.append(wrow);
   p.append(wc);
 
   // ---- bindings -----------------------------------------------------------
   const bc = el('div', 'card');
-  bc.append(el('h2', null, 'Bindings'));
-  bc.append(el('div', 'tiny dim', 'Detect runs evoview’s setup for that one control. '
-    + 'Set enters a button number by hand. A role left empty falls back to the game’s own '
-    + 'button where evoview knows one, or to the default shown.'));
-  const t = el('table', 'evo-binds');
-  t.innerHTML = '<thead><tr><th>Control</th><th>Binding</th><th></th></tr></thead>';
+  bc.append(el('h2', null, t('Bindings')));
+  bc.append(el('div', 'tiny dim', t('Detect runs evoview’s setup for that one control. Set types a button number by hand. An empty control falls back to the game’s own button where evoview knows one, or to the default shown.')));
+  const tbl = el('table', 'evo-binds');
+  tbl.innerHTML = `<thead><tr><th>${esc(t('Control'))}</th><th>${esc(t('Binding'))}</th><th></th></tr></thead>`;
   const tb = el('tbody');
-  t.append(tb);
-  bc.append(t);
+  tbl.append(tb);
+  bc.append(tbl);
   const later = [];
   let group = null;
   const devChoices = [...new Set([...cfgDevs, ...devs.map(dv => dv.name)])];
@@ -1832,29 +1817,29 @@ async function evoControlsPage() {
     if (!roleOk(r)) { later.push(r); return; }
     if (r.group !== group) {
       group = r.group;
-      tb.append(el('tr', 'evo-ghrow', `<td colspan="3">${esc(group)}</td>`));
+      tb.append(el('tr', 'evo-ghrow', `<td colspan="3">${esc(t(group))}</td>`));
     }
     const b = bindOf(r.role);
     const g = !b && gameOf(r);
     let what;
     if (b && b.kind === 'axis') {
-      what = `axis ${b.axis} <span class="tiny dim">(${b.rest} → ${b.full}) · ${esc(b.dev)}</span>`;
+      what = `${esc(t('axis {n}', { n: b.axis }))} <span class="tiny dim">(${b.rest} → ${b.full}) · ${esc(b.dev)}</span>`;
     } else if (b) {
-      what = `button ${b.button} <span class="tiny dim">· ${esc(b.dev)}</span>`;
+      what = `${esc(t('button {n}', { n: b.button }))} <span class="tiny dim">· ${esc(b.dev)}</span>`;
     } else if (g) {
-      what = `button ${g.button} <span class="tiny dim">· ${esc(g.dev)} · the game’s</span>`;
+      what = `${esc(t('button {n}', { n: g.button }))} <span class="tiny dim">· ${esc(g.dev)} · ${esc(t('the game’s'))}</span>`;
     } else {
-      what = `<span class="dim">${esc(r.none || 'not bound')}</span>`;
+      what = `<span class="dim">${esc(r.none ? t(r.none) : t('not assigned'))}</span>`;
     }
-    const tr = el('tr', null, `<td>${esc(r.label)}<div class="tiny dim">${esc(r.role)}</div></td>`
+    const tr = el('tr', null, `<td>${esc(t(r.label))}<div class="tiny dim">${esc(r.role)}</div></td>`
       + `<td>${what}</td>`);
     const td = el('td', 'evo-bact');
-    const det = el('button', 'sm', 'Detect');
+    const det = el('button', 'sm', t('Detect'));
     det.disabled = busy;
-    det.onclick = () => wizard([r.role], r.label);
+    det.onclick = () => wizard([r.role], t(r.label));
     td.append(det);
     if (r.kind !== 'axis') {
-      const setb = el('button', 'sm', 'Set');
+      const setb = el('button', 'sm', t('Set'));
       setb.onclick = () => {
         td.innerHTML = '';
         const n = el('input');
@@ -1864,16 +1849,16 @@ async function evoControlsPage() {
         const dsel = el('select');
         dsel.style.width = 'auto';
         (devChoices.length ? devChoices : ['']).forEach(name => {
-          const o = el('option', null, esc(name || 'no device found'));
+          const o = el('option', null, esc(name || t('no device found')));
           o.value = name;
           if (name === ((b && b.dev) || (g && g.dev))) o.selected = true;
           dsel.append(o);
         });
-        const ok = el('button', 'sm primary', 'Save');
-        const no = el('button', 'sm', 'Cancel');
+        const ok = el('button', 'sm primary', t('Save'));
+        const no = el('button', 'sm', t('Cancel'));
         ok.onclick = async () => {
           const res = await api('evoview/bind', { role: r.role, button: Number(n.value), dev: dsel.value });
-          if (res && res.ok) { toast(r.label + ': button ' + n.value); evoControlsPage(); }
+          if (res && res.ok) { toast(t(r.label) + ': ' + t('button {n}', { n: n.value })); evoControlsPage(); }
         };
         no.onclick = () => evoControlsPage();
         td.append(n, dsel, ok, no);
@@ -1882,7 +1867,7 @@ async function evoControlsPage() {
       td.append(setb);
     }
     if (b) {
-      const clr = el('button', 'sm danger', 'Clear');
+      const clr = el('button', 'sm danger', t('Remove'));
       clr.onclick = async () => {
         const res = await api('evoview/bind', { role: r.role, clear: true });
         if (res && res.ok) evoControlsPage();
@@ -1894,8 +1879,8 @@ async function evoControlsPage() {
   });
   if (later.length) {
     const d = el('details', 'evo-later');
-    d.append(el('summary', 'tiny', 'Coming with a newer evoview (' + later.length + ')'));
-    d.append(el('div', 'tiny dim', later.map(r => esc(r.label)
+    d.append(el('summary', 'tiny', esc(t('Coming with a newer evoview ({n})', { n: later.length }))));
+    d.append(el('div', 'tiny dim', later.map(r => esc(t(r.label))
       + ' <span class="evo-tok">' + esc(r.role) + '</span>').join('<br>')));
     bc.append(d);
   }
@@ -1903,9 +1888,8 @@ async function evoControlsPage() {
 
   // ---- force feedback -----------------------------------------------------
   const fc = el('div', 'card');
-  fc.append(el('h2', null, 'Force feedback'));
-  fc.append(el('div', 'tiny dim', 'On top of the game’s own FFB settings, which evoview reads '
-    + 'from Saved Games. Strength is the same number Numpad + / − changes in the car.'));
+  fc.append(el('h2', null, t('Force feedback')));
+  fc.append(el('div', 'tiny dim', t('On top of the game’s own force feedback settings. Strength is the same number Numpad + / − changes in the car.')));
   const boost = c.ffb_boost || 1;
   const lab = el('label', 'f evo-knob');
   const cap = el('span');
@@ -1914,15 +1898,15 @@ async function evoControlsPage() {
   r.value = Math.log2(boost);
   const shown = () => {
     const v = Math.pow(2, Number(r.value));
-    cap.innerHTML = 'Strength <b>×' + v.toFixed(2) + '</b>'
-      + (Math.abs(v - 1) < 0.01 ? ' <i class="tiny dim">default</i>' : '');
+    cap.innerHTML = esc(t('Strength')) + ' <b>×' + v.toFixed(2) + '</b>'
+      + (Math.abs(v - 1) < 0.01 ? ' <i class="tiny dim">' + t('default') + '</i>' : '');
     return v;
   };
   r.oninput = shown;
   r.onchange = async () => {
     const v = shown();
     const res = await api('evoview/ffb', { boost: Math.round(v * 100) / 100 });
-    if (res && res.ok) toast('FFB strength ×' + res.boost);
+    if (res && res.ok) toast(t('Force feedback strength ×{n}', { n: res.boost }));
   };
   r.ondblclick = () => { r.value = 0; r.onchange(); };
   shown();
@@ -1933,17 +1917,16 @@ async function evoControlsPage() {
   const fk = el('div');
   evoKnobs(fk, 'controls', { flat: true });
   fc.append(fk);
-  fc.append(el('div', 'tiny dim evo-hint', 'Damper, smoothing and invert apply from the next Drive.'));
+  fc.append(el('div', 'tiny dim evo-hint', t('Damper, smoothing and invert apply from the next Drive.')));
   p.append(fc);
 
   // ---- remembered cockpit aids (gfx-controls writes aids.cfg) -------------
   if ((c.aids || []).length) {
     const ac = el('div', 'card');
-    ac.append(el('h2', null, 'Cockpit aids per car'));
-    ac.append(el('div', 'tiny dim', 'What evoview remembered from your last drive in each car '
-      + '(aids.cfg). Change them in the car with the aid buttons or the numpad.'));
+    ac.append(el('h2', null, t('Cockpit aids per car')));
+    ac.append(el('div', 'tiny dim', t('What evoview remembered from your last drive in each car (aids.cfg). Change them in the car with the aid buttons or the numpad.')));
     const at = el('table');
-    at.innerHTML = '<thead><tr><th>Car</th><th>Brake bias</th><th>TC</th><th>ABS</th></tr></thead>';
+    at.innerHTML = `<thead><tr><th>${esc(t('Car'))}</th><th>${esc(t('Brake bias'))}</th><th>TC</th><th>ABS</th></tr></thead>`;
     const ab = el('tbody');
     c.aids.forEach(a => ab.append(el('tr', null, `<td>${esc(a.car)}</td><td>${esc(a.bias)} %</td>`
       + `<td>${a.tc === '-1' ? '—' : esc(a.tc)}</td><td>${a.abs === '-1' ? '—' : esc(a.abs)}</td>`)));
@@ -1954,29 +1937,27 @@ async function evoControlsPage() {
 
   // ---- keyboard -----------------------------------------------------------
   const kc = el('div', 'card');
-  kc.append(el('h2', null, 'Keyboard'));
-  kc.append(el('div', 'tiny dim', 'evoview’s keys, as this evoview.exe prints them at start '
-    + '(F1 prints it in the window outside a drive).'));
+  kc.append(el('h2', null, t('Keyboard')));
+  kc.append(el('div', 'tiny dim', t('evoview’s keys, as this evoview.exe prints them at start (F1 prints them in the window outside a drive).')));
   kc.append(evoKeyCard((caps && caps.keys) || ''));
   p.append(kc);
 
   // ---- the game's own bindings (reference) --------------------------------
   const gc = el('div', 'card');
-  gc.append(el('h2', null, 'The game’s bindings'));
-  gc.append(el('div', 'tiny dim', 'Read only, from <code>' + esc(c.game_file) + '</code>. '
-    + 'Use these numbers to bind the same buttons in evoview.'));
+  gc.append(el('h2', null, t('The game’s bindings')));
+  gc.append(el('div', 'tiny dim', t('Read only, from <code>{file}</code>. Use these numbers to assign the same buttons in evoview.', { file: esc(c.game_file) })));
   const gd = el('details');
   // the file lists every controller ever seen; only those with bindings matter
   const gdevs = (c.game || []).filter(g => (g.commands || []).length);
   const n = gdevs.reduce((a, g) => a + g.commands.length, 0);
-  gd.append(el('summary', 'tiny', n ? n + ' bindings on ' + gdevs.length + ' device(s)'
-                                       : 'No controller bindings found'));
+  gd.append(el('summary', 'tiny', esc(n ? t('{n} bindings on {m} device(s)', { n, m: gdevs.length })
+                                       : t('No controller bindings found'))));
   const gt = el('table');
-  gt.innerHTML = '<thead><tr><th>Device</th><th>Button</th><th>Action</th></tr></thead>';
+  gt.innerHTML = `<thead><tr><th>${esc(t('Device'))}</th><th>${esc(t('Button'))}</th><th>${esc(t('Action'))}</th></tr></thead>`;
   const gb = el('tbody');
   gdevs.forEach(g => g.commands.forEach(x => {
-    const act = (x.name || ('action ' + x.action)).replace(/_/g, ' ')
-      + (x.payload ? ' <span class="tiny dim">' + (x.payload === 2 ? 'up' : x.payload === 1 ? 'down' : '#' + x.payload) + '</span>' : '');
+    const act = esc((x.name || t('action {n}', { n: x.action })).replace(/_/g, ' '))
+      + (x.payload ? ' <span class="tiny dim">' + esc(x.payload === 2 ? t('up') : x.payload === 1 ? t('down') : '#' + x.payload) + '</span>' : '');
     gb.append(el('tr', null, `<td class="tiny">${esc(g.device)}</td><td>${x.button}`
       + `${x.shift ? ' <span class="tiny dim">+ shift</span>' : ''}</td><td>${act}</td>`));
   }));
@@ -2001,10 +1982,10 @@ function evoKeyCard(text) {
     box.append(el('div', 'evo-kk' + (extra ? ' extra' : ''), esc(k)),
                el('div', 'evo-kv', esc(v)));
   };
-  if (!rows.length) box.append(el('div', 'tiny dim', 'This evoview.exe carries no key list.'));
+  if (!rows.length) box.append(el('div', 'tiny dim', t('This evoview.exe carries no key list.')));
   rows.forEach(([k, v]) => add(k, v));
-  box.append(el('div', 'evo-ksep tiny dim', 'On a track, also'));
-  EVO_KEYS_EXTRA.forEach(([k, v]) => add(k, v, true));
+  box.append(el('div', 'evo-ksep tiny dim', t('On a track, also')));
+  EVO_KEYS_EXTRA.forEach(([k, v]) => add(t(k), t(v), true));
   return box;
 }
 
@@ -2013,21 +1994,19 @@ async function evoGraphicsPage() {
   const [caps, cfg] = await Promise.all([api('evoview/caps'), api('config')]);
   const p = $('#page');
   p.innerHTML = '';
-  if (!caps || !caps.ok) { p.append(el('div', 'err', esc((caps && caps.error) || 'evoview.exe not found'))); return; }
+  if (!caps || !caps.ok) { p.append(el('div', 'err', esc((caps && caps.error) || t('evoview.exe not found')))); return; }
   evoProf = evoProfile(cfg && cfg.evoview);
   evoEnvSet = new Set(caps.env || []);
   const dl = caps.dlls || {};
   const intro = el('div', 'card');
-  intro.append(el('h2', null, 'Graphics'));
-  intro.append(el('div', 'tiny dim', 'Applied from the next Drive. Sliders show evoview’s '
-    + 'own default; double-click one to go back to it. Upscaler DLLs beside evoview.exe: DLSS '
-    + (dl.dlss ? 'yes' : 'no') + ', FSR ' + (dl.fsr ? 'yes' : 'no') + '.'));
+  intro.append(el('div', 'tiny dim', esc(t('Applied from the next Drive. Double-click a slider to go back to its default. Upscaler files beside evoview.exe: DLSS {dlss}, FSR {fsr}.',
+    { dlss: dl.dlss ? t('yes') : t('no'), fsr: dl.fsr ? t('yes') : t('no') }))));
   p.append(intro);
   p.append(evoFsrCard(dl), evoDlssCard(dl));
   const groups = [...new Set(EVO_KNOBS.filter(k => k.pages.includes('graphics')).map(k => k.group))];
   groups.forEach(g => {
     const c = el('div', 'card');
-    c.append(el('h2', null, esc(g)));
+    c.append(el('h2', null, esc(t(g))));
     const box = el('div');
     evoKnobs(box, 'graphics', { groups: [g], flat: true });
     c.append(box);
@@ -2055,25 +2034,25 @@ async function evoAddDlls(files) {
   const total = files.reduce((n, f) => n + (f.size || 0), 0);
   const before = (await api('evoview/caps') || {}).dlls || {};
   let done = 0;
-  prog.show('Adding upscaler files…');
+  prog.show(t('Adding upscaler files…'));
   progClaim('local');
   try {
     for (const f of files) {
       const r = await putFile('/api/drop/part?id=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(f.name), f,
-        loaded => prog.set(total ? (done + loaded) / total : 0, `${f.name} - ${mb(done + loaded)} of ${mb(total)}`));
-      if (!r.ok) { toast(r.error || 'Upload failed', true); return; }
+        loaded => prog.set(total ? (done + loaded) / total : 0, t('{name}: {done} of {total}', { name: f.name, done: mb(done + loaded), total: mb(total) })));
+      if (!r.ok) { toast(r.error || t('Upload failed'), true); return; }
       done += f.size || 0;
     }
-    prog.busy('Checking the signature…', '');
+    prog.busy(t('Checking the signature…'), '');
     const r = await api('evoview/add_dlls', { id });
     const errs = (r && r.errors) || [];
     const now = (r && r.dlls) || {};
     const added = (r && r.added) || [];
     const ready = [now.fsr && !before.fsr && 'FSR', now.dlss && !before.dlss && 'DLSS'].filter(Boolean);
-    if (ready.length) toast(ready.join(' and ') + ' is ready - pick it under Upscaler');
-    else if (added.some(n => /fidelityfx/.test(n)) && !now.fsr) toast('Added ' + added.join(', ') + ' - FSR still needs '
-      + (added.some(n => /loader/.test(n)) ? 'amd_fidelityfx_upscaler_vk.dll' : 'amd_fidelityfx_loader_vk.dll'), true);
-    else if (added.length) toast('Added ' + added.join(', '));
+    if (ready.length) toast(t('{name} ready: pick it under Upscaler', { name: ready.join(' + ') }));
+    else if (added.some(n => /fidelityfx/.test(n)) && !now.fsr) toast(t('Added {what}: FSR still needs {file}', { what: added.join(', '),
+      file: added.some(n => /loader/.test(n)) ? 'amd_fidelityfx_upscaler_vk.dll' : 'amd_fidelityfx_loader_vk.dll' }), true);
+    else if (added.length) toast(t('Added {what}', { what: added.join(', ') }));
     if (errs.length) toast(errs.join('; '), true);
     if (_wanted === 'evographics' || _wanted === 'evodrive') go(_wanted);
   } finally {
@@ -2087,19 +2066,17 @@ function evoDllCard(title, have, what, files, page, how) {
   const c = el('div', 'card');
   c.append(el('h2', null, title));
   if (have) {
-    c.append(el('div', 'tiny dim', 'Added. Pick it under Upscaler below.'));
+    c.append(el('div', 'tiny dim', t('Added. Pick it under Upscaler below.')));
     return c;
   }
-  c.append(el('div', 'tiny', what + ' needs ' + files + '. Download '
-    + (files.includes(' and ') ? 'both' : 'it') + ' from the maker’s page, then drag '
-    + (files.includes(' and ') ? 'them' : 'it') + ' onto this window.'));
+  c.append(el('div', 'tiny', what + ' ' + files + '. ' + t('Download from the maker’s page, then drag onto this window.')));
   const row = el('div', 'row wrap');
-  const get = el('button', 'sm primary', 'Open the download page');
+  const get = el('button', 'sm', t('Open the download page'));
   get.onclick = async () => {
     const r = await api(page, {});
-    if (!(r && r.ok)) toast('Could not open a browser', true);
+    if (!(r && r.ok)) toast(t('Could not open a browser'), true);
   };
-  const pick = el('button', 'sm', 'Choose files…');
+  const pick = el('button', 'sm', t('Choose files…'));
   const inp = el('input');
   inp.type = 'file';
   inp.multiple = true;
@@ -2109,18 +2086,18 @@ function evoDllCard(title, have, what, files, page, how) {
   pick.onclick = () => inp.click();
   row.append(get, pick, inp);
   c.append(row);
-  c.append(el('div', 'tiny dim', how + ' Only files signed by their maker are kept.'));
+  c.append(el('div', 'tiny dim', how + ' ' + t('Only files signed by their maker are kept.')));
   return c;
 }
 
 function evoFsrCard(dl) {
-  return evoDllCard('AMD FSR', dl.fsr, 'FSR (a sharper upscaler for any GPU)',
-    '<b>amd_fidelityfx_loader_vk.dll</b> and <b>amd_fidelityfx_upscaler_vk.dll</b> from AMD',
-    'evoview/fsr_page', 'On AMD’s page, open each file and use “Download raw file”.');
+  return evoDllCard('AMD FSR', dl.fsr, t('FSR (a sharper upscaler for any graphics card) needs'),
+    '<b>amd_fidelityfx_loader_vk.dll</b> + <b>amd_fidelityfx_upscaler_vk.dll</b>',
+    'evoview/fsr_page', t('On AMD’s page, open each file and use “Download raw file”.'));
 }
 
 function evoDlssCard(dl) {
-  return evoDllCard('NVIDIA DLSS', dl.dlss, 'DLSS (NVIDIA RTX graphics cards only)',
-    '<b>nvngx_dlss.dll</b> from NVIDIA',
-    'evoview/dlss_page', 'On NVIDIA’s page, open nvngx_dlss.dll and use “Download raw file”.');
+  return evoDllCard('NVIDIA DLSS', dl.dlss, t('DLSS (NVIDIA RTX graphics cards only) needs'),
+    '<b>nvngx_dlss.dll</b>',
+    'evoview/dlss_page', t('On NVIDIA’s page, open nvngx_dlss.dll and use “Download raw file”.'));
 }

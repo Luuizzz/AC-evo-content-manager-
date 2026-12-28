@@ -2,55 +2,68 @@
    index.html; they share one global scope (see 01-core.js). */
 /* --------------------------------------------------------- game settings -- */
 let gsFile = 'input_settings.inputsettings';
+/* Fields we can name. Everything else keeps the game's own name: better than
+   a guess. No ranges or units: the files do not say them. */
+const GS_NAMES = {
+  steering_lock: 'Steering lock', ffb_gain: 'Force feedback gain', min_force: 'Minimum force', damper_gain: 'Damper gain',
+  road_effects: 'Road effects', kerb_effects: 'Kerb effects', invert_ffb: 'Invert force feedback', speed_sensitivity: 'Speed sensitivity',
+  enabled: 'Enabled', amount: 'Amount', deadzones: 'Dead zones', width: 'Width', height: 'Height', fullscreen: 'Full screen', vsync: 'Vsync',
+  frame_limit: 'Frame limit', fov: 'Field of view', upscaler: 'Upscaler', quality: 'Quality', textures: 'Textures', shadows: 'Shadows',
+  reflections: 'Reflections', motion_blur: 'Motion blur', master: 'Master volume', engine: 'Engine', tyres: 'Tyres', ui: 'Interface',
+  mute_in_background: 'Mute when the game is not in front', devices: 'Devices', bindings: 'Bindings',
+};
+const gsName = k => (GS_NAMES[k] ? t(GS_NAMES[k]) : k);
+// the readable name, and under it the name the game uses
+const gsLabel = (k, extra) => `<span>${esc(gsName(k))}${extra || ''}${GS_NAMES[k] ? `<div class="tiny dim">${esc(k)}</div>` : ''}</span>`;
+let gsQuery = '';
 async function gameSettingsPage() {
   const p = $('#page');
   p.innerHTML = '';
   const d = await api('gamesettings?decodable=1');
 
   if (d.game_running)
-    p.append(el('div', 'err', 'The game is <b>running</b>. It rewrites these '
-      + 'files when it exits, so changes saved now would be lost. Close it first.'));
+    p.append(el('div', 'err', t('The game is <b>running</b>. It rewrites these files when it closes, so changes saved now would be lost. Close it first.')));
 
   // file picker
   const pick = el('div', 'card');
-  pick.innerHTML = '<h2>Settings files</h2>'
-    + `<div class="tiny dim" style="margin-bottom:9px">${esc(d.dir || '')}<br>`
-    + 'Stored as protobuf; decoded with the schemas extracted from the client, '
-    + 'so these are the game&rsquo;s real field names.</div>';
+  pick.innerHTML = `<div class="tiny dim" style="margin-bottom:9px" title="protobuf">${esc(d.dir || '')}</div>`;
   const sel = el('select');
+  sel.setAttribute('aria-label', t('Settings file'));
   (d.files || []).filter(f => f.decodable).forEach(f => {
-    const o = el('option', null, esc(f.label ? f.label + ' — ' + f.file : f.file));
+    const o = el('option', null, esc(f.label ? t(f.label) + ' · ' + f.file : f.file));
     o.value = f.file;
     if (f.file === gsFile) o.selected = true;
     sel.append(o);
   });
   sel.onchange = () => { gsFile = sel.value; gameSettingsPage(); };
-  pick.append(sel);
+  const search = el('input');
+  search.type = 'search';
+  search.placeholder = t('Search settings…');
+  search.setAttribute('aria-label', t('Search settings…'));
+  search.value = gsQuery;
+  const top = el('div', 'grid g2');
+  top.append(sel, search);
+  pick.append(top);
   p.append(pick);
 
   // ---- backup / share ----------------------------------------------------
   const share = el('div', 'card');
-  share.innerHTML = '<h2>Backup &amp; share</h2>'
-    + '<div class="tiny dim">Exports your settings as readable JSON rather '
-    + 'than raw files: you can diff it, edit it, and it re-encodes against '
-    + 'whatever schema the receiving machine has. Every import backs up what '
-    + 'it replaces.</div>';
+  share.innerHTML = '<h2>' + t('Backup and share') + '</h2>'
+    + '<div class="tiny dim" title="JSON">' + t('Saves your settings as a readable file you can take to another PC. Importing first backs up what it replaces.') + '</div>';
   const srow = el('div', 'row wrap');
   srow.style.margin = '10px 0';
-  const bAll = el('button', 'primary sm', 'Export all settings');
-  const bOne = el('button', 'sm', 'Export this file only');
-  const bImp = el('button', 'sm', 'Import bundle…');
+  const bAll = el('button', 'sm', t('Export all settings'));
+  const bOne = el('button', 'sm', t('Export this file only'));
+  const bImp = el('button', 'sm', t('Import settings…'));
   const devs = el('label', 'tiny dim');
   const devChk = el('input');
   devChk.type = 'checkbox';
-  devs.append(devChk, document.createTextNode(' include device bindings'));
-  devs.title = 'Bindings reference specific hardware, so they are skipped '
-             + 'unless you ask for them';
-  const bBack = el('button', 'sm', 'Backups of this file…');
+  devs.append(devChk, document.createTextNode(' ' + t('include controller bindings')));
+  devs.title = t('Bindings belong to specific hardware, so they are left out unless you ask for them');
+  const bBack = el('button', 'sm', t('Backups of this file…'));
   srow.append(bAll, bOne, bImp, bBack, devs);
   const snote = el('div', 'tiny dim');
   share.append(srow, snote);
-  p.append(share);
 
   function download(name, obj) {
     const blob = new Blob([JSON.stringify(obj, null, 2)],
@@ -64,17 +77,17 @@ async function gameSettingsPage() {
   const stamp = () => new Date().toISOString().slice(0, 10);
 
   bAll.onclick = async () => {
-    snote.textContent = 'exporting…';
+    snote.textContent = t('exporting…');
     const b = await api('gamesettings/export');
     download(`ace-settings-${stamp()}.json`, b);
-    snote.textContent = `exported ${Object.keys(b.files || {}).length} file(s)`
+    snote.textContent = t('{n} file(s) exported', { n: Object.keys(b.files || {}).length })
       + (Object.keys(b.skipped || {}).length
-         ? `, skipped ${Object.keys(b.skipped).length}` : '');
+         ? ', ' + t('{n} skipped', { n: Object.keys(b.skipped).length }) : '');
   };
   bOne.onclick = async () => {
     const b = await api('gamesettings/export?file=' + encodeURIComponent(gsFile));
     download(`ace-${gsFile.replace(/[^a-z0-9]+/gi, '-')}-${stamp()}.json`, b);
-    snote.textContent = 'exported ' + gsFile;
+    snote.textContent = t('Exported {name}', { name: gsFile });
   };
   bImp.onclick = () => {
     const inp = document.createElement('input');
@@ -85,22 +98,19 @@ async function gameSettingsPage() {
       if (!f) return;
       let bundle;
       try { bundle = JSON.parse(await f.text()); }
-      catch (e) { toast('That file is not valid JSON', true); return; }
+      catch (e) { toast(t('That file is not a settings file'), true); return; }
       const names = Object.keys(bundle.files || {});
-      if (!await ask(`Apply ${names.length} settings file(s) from ${f.name}?
-
-`
-                   + 'Whatever they replace is backed up first.')) return;
+      if (!await ask(t('Apply {n} settings file(s) from {name}?\n\nWhat they replace is backed up first.', { n: names.length, name: f.name }), t('Apply'))) return;
       const r = await api('gamesettings/import',
         { bundle, include_devices: devChk.checked });
       snote.innerHTML = r.ok
-        ? `applied ${(r.applied || []).length} file(s)`
+        ? esc(t('{n} file(s) applied', { n: (r.applied || []).length }))
           + ((r.skipped && Object.keys(r.skipped).length)
-             ? `, skipped ${Object.keys(r.skipped).length} (device bindings)` : '')
-        : `<b>${esc(r.error || 'import failed')}</b>`;
+             ? ', ' + esc(t('{n} skipped (controller bindings)', { n: Object.keys(r.skipped).length })) : '')
+        : `<b>${esc(r.error || t('Import failed'))}</b>`;
       if (r.failed && Object.keys(r.failed).length)
         snote.innerHTML += '<pre class="log">' + esc(JSON.stringify(r.failed, null, 2)) + '</pre>';
-      toast(r.ok ? 'Settings imported' : 'Import failed', !r.ok);
+      toast(r.ok ? t('Settings imported') : t('Import failed'), !r.ok);
       if (r.ok) setTimeout(gameSettingsPage, 900);
     };
     inp.click();
@@ -108,18 +118,18 @@ async function gameSettingsPage() {
   bBack.onclick = async () => {
     const r = await api('gamesettings/backups?file=' + encodeURIComponent(gsFile));
     const list = r.backups || [];
-    if (!list.length) { snote.textContent = 'no backups of this file yet'; return; }
+    if (!list.length) { snote.textContent = t('No backups of this file yet'); return; }
     snote.innerHTML = '';
     list.forEach(b => {
       const row = el('div', 'chk',
         `<span class="name">${esc(b.name)}<div class="tiny dim">`
-        + `${new Date(b.mtime * 1000).toLocaleString()} · ${b.size} bytes</div></span>`);
-      const rb = el('button', 'sm', 'Restore');
+        + `${esc(new Date(b.mtime * 1000).toLocaleString(langNow()))} · ${esc(t('{n} bytes', { n: b.size }))}</div></span>`);
+      const rb = el('button', 'sm', t('Restore'));
       rb.onclick = async () => {
-        if (!await ask('Restore ' + b.name + '?')) return;
+        if (!await ask(t('Restore {name}?', { name: b.name }), t('Restore'))) return;
         const res = await api('gamesettings/restore_backup',
                               { file: gsFile, name: b.name });
-        toast(res.ok ? 'Restored' : (res.error || 'Failed'), !res.ok);
+        toast(res.ok ? t('Restored') : (res.error || t('Failed')), !res.ok);
         if (res.ok) setTimeout(gameSettingsPage, 800);
       };
       row.append(rb);
@@ -129,10 +139,13 @@ async function gameSettingsPage() {
 
   const r = await api('gamesettings/read?file=' + encodeURIComponent(gsFile));
   if (!r.ok) { p.append(el('div', 'card').appendChild(
-      el('div', 'empty', esc(r.error || 'cannot read'))).parentElement); return; }
+      el('div', 'empty', esc(r.error || t('Could not read that')))).parentElement); p.append(share); return; }
 
   const card = el('div', 'card');
-  card.innerHTML = `<h2>${esc(r.message)}</h2>`;
+  const known = (d.files || []).find(f => f.file === gsFile);
+  card.innerHTML = `<h2 title="${esc(r.message)}">${esc(known && known.label ? t(known.label) : r.message)}</h2>`;
+  const none = el('div', 'empty', esc(t('No setting matches')));
+  none.hidden = true;
   const draft = JSON.parse(JSON.stringify(r.values || {}));
 
   // Render nested objects as sections; scalars as typed inputs. Lists and deep
@@ -142,16 +155,21 @@ async function gameSettingsPage() {
     Object.entries(obj).forEach(([k, v]) => {
       const here = path.concat([k]);
       if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
-        parent.append(el('div', 'tiny dim',
-          `<b style="color:var(--fg)">${esc(k)}</b>`));
+        const sec = el('div', 'gs-sec');
+        sec.style.gridColumn = '1 / -1';
+        sec.dataset.q = (k + ' ' + gsName(k)).toLowerCase();
+        sec.append(el('div', 'tiny dim',
+          `<b style="color:var(--fg)">${esc(gsName(k))}</b>` + (GS_NAMES[k] ? ` · ${esc(k)}` : '')));
         const g = el('div', 'grid g2');
         g.style.margin = '6px 0 12px';
-        parent.append(g);
+        sec.append(g);
+        parent.append(sec);
         render(v, g, here);
         return;
       }
       if (Array.isArray(v)) {
-        const l = el('label', 'f', `<span>${esc(k)} (${v.length} item(s), read-only)</span>`);
+        const l = el('label', 'f', gsLabel(k, ' <span class="dim">· ' + esc(t('{n} item(s), read only', { n: v.length })) + '</span>'));
+        l.dataset.q = (k + ' ' + gsName(k)).toLowerCase();
         const ta = el('input');
         ta.value = JSON.stringify(v).slice(0, 120);
         ta.disabled = true;
@@ -163,11 +181,13 @@ async function gameSettingsPage() {
         const l = el('label', 'ctl');
         const cb = el('input'); cb.type = 'checkbox'; cb.checked = v;
         cb.onchange = () => setAt(draft, here, cb.checked);
-        l.append(cb, el('span', null, esc(k)));
+        l.append(cb, el('span', null, gsLabel(k)));
+        l.dataset.q = (k + ' ' + gsName(k)).toLowerCase();
         parent.append(l);
         return;
       }
-      const l = el('label', 'f', `<span>${esc(k)}</span>`);
+      const l = el('label', 'f', gsLabel(k));
+      l.dataset.q = (k + ' ' + gsName(k)).toLowerCase();
       const inp = el('input');
       const numeric = typeof v === 'number';
       inp.type = numeric ? 'number' : 'text';
@@ -183,26 +203,46 @@ async function gameSettingsPage() {
     for (let i = 0; i < path.length - 1; i++) cur = cur[path[i]];
     cur[path[path.length - 1]] = val;
   };
-  render(draft, card, []);
+  const fieldsBox = el('div', 'gs-fields');
+  card.append(fieldsBox, none);
+  render(draft, fieldsBox, []);
+  // hides what does not match; a section that matches by name stays whole
+  const sift = box => {
+    let any = false;
+    for (const n of box.children) {
+      const q = gsQuery.trim().toLowerCase();
+      let hit = !q || (n.dataset.q || '').includes(q);
+      const inner = n.classList.contains('gs-sec') ? n.lastElementChild : null;
+      if (inner) {
+        if (hit) inner.querySelectorAll('[data-q]').forEach(x => { x.hidden = false; });
+        else hit = sift(inner);
+      }
+      n.hidden = !hit;
+      any = any || hit;
+    }
+    return any;
+  };
+  const filter = () => { gsQuery = search.value; none.hidden = sift(fieldsBox); };
+  search.oninput = filter;
+  filter();
 
   const row = el('div', 'row');
-  const save = el('button', 'primary', 'Save to game');
+  const save = el('button', 'primary', t('Save to game'));
   save.disabled = !!d.game_running;
   save.onclick = async () => {
     const res = await api('gamesettings/write', { file: gsFile, values: draft });
-    toast(res.ok ? `Saved ${res.bytes} bytes (backup kept)` : (res.error || 'Failed'),
+    toast(res.ok ? t('Saved (a backup was kept)') : (res.error || t('Failed')),
           !res.ok);
   };
-  const rest = el('button', 'sm danger', 'Restore backup');
+  const rest = el('button', 'sm danger', t('Restore backup'));
   rest.onclick = async () => {
-    if (!await ask('Restore this file from the ACECM backup?')) return;
+    if (!await ask(t('Restore this file from the ACECM backup?'), t('Restore'))) return;
     const res = await api('gamesettings/restore', { file: gsFile });
-    toast(res.ok ? 'Restored' : (res.error || 'Failed'), !res.ok);
+    toast(res.ok ? t('Restored') : (res.error || t('Failed')), !res.ok);
     gameSettingsPage();
   };
-  const note = el('div', 'tiny dim grow',
-    'Every save backs up first, and keeps a timestamped copy.');
+  const note = el('div', 'tiny dim grow', t('Every save backs up first and keeps a dated copy.'));
   row.append(save, rest, note);
   card.append(row);
-  p.append(card);
+  p.append(card, share);
 }

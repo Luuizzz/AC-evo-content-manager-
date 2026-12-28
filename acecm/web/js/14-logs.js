@@ -6,15 +6,13 @@ async function logsPage() {
   const p = $('#page');
   p.innerHTML = '';
   const card = el('div', 'card');
-  card.innerHTML = '<h2>Logs</h2>'
-    + '<div class="tiny dim">Everything ACECM does, plus full tracebacks for '
-    + 'any error. Newest at the bottom.</div>';
+  card.innerHTML = '<div class="tiny dim">' + t('Everything ACECM does, with the full detail of any error. Newest at the bottom.') + '</div>';
   const row = el('div', 'row wrap');
   row.style.margin = '10px 0';
   const pick = el('select');
-  const follow = el('button', 'sm primary', 'Following');
-  const refresh = el('button', 'sm', 'Refresh');
-  const openDir = el('button', 'sm', 'Show folder');
+  const follow = el('button', logFollow ? 'sm primary' : 'sm', logFollow ? t('Following') : t('Paused'));
+  const refresh = el('button', 'sm', t('Refresh'));
+  const openDir = el('button', 'sm', t('Copy folder path'));
   const info = el('span', 'tiny dim grow');
   row.append(pick, refresh, follow, openDir, info);
   const pre = el('pre', 'log');
@@ -31,14 +29,14 @@ async function logsPage() {
   });
   info.textContent = files.dir || '';
   openDir.onclick = () => { navigator.clipboard.writeText(files.dir || '');
-    toast('Log folder path copied'); };
+    toast(t('Log folder path copied')); };
   follow.onclick = () => { logFollow = !logFollow;
-    follow.textContent = logFollow ? 'Following' : 'Paused';
+    follow.textContent = logFollow ? t('Following') : t('Paused');
     follow.className = logFollow ? 'sm primary' : 'sm'; };
 
   async function pull() {
     const r = await api('logs?lines=500&file=' + encodeURIComponent(pick.value || 'acecm.log'));
-    if (!r.ok) { pre.textContent = r.error || 'no log yet'; return; }
+    if (!r.ok) { pre.textContent = r.error || t('No log yet'); return; }
     const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 40;
     pre.textContent = (r.lines || []).join(String.fromCharCode(10));
     // Colourless but scannable: keep the view pinned unless the user scrolled up.

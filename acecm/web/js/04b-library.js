@@ -16,6 +16,13 @@ const ICON = {
   chevron: '<path d="m9.5 6 6 6-6 6"/>',
   down: '<path d="m7 10 5 5 5-5"/>',
   plus: '<path d="M12 5.5v13M5.5 12h13"/>',
+  track: '<path d="M7 19.5h9.5a4 4 0 0 0 0-8H10a2.7 2.7 0 0 1 0-5.4h6"/><circle cx="5" cy="19.5" r="1.7"/><circle cx="18" cy="6.1" r="1.7"/>',
+  dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.6 8.6h.01M15.4 8.6h.01M12 12h.01M8.6 15.4h.01M15.4 15.4h.01" stroke-width="2.3"/>',
+  lock: '<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+  unlock: '<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V7.4a3.5 3.5 0 0 1 6.7-1.4"/>',
+  play: '<path d="M8 5.2v13.6L19 12z"/>',
+  page: '<path d="M6 3.8h8l4 4v12.4H6z"/><path d="M14 3.8v4h4"/>',
+  bolt: '<path d="M13 3.5 5.5 13.5H11l-1 7 7.5-10H12z"/>',
   car: '<path d="M3 16.5v-3.2l2.4-.9L7.6 8.6A2 2 0 0 1 9.3 7.5h4.9a2 2 0 0 1 1.5.7l3.2 3.8 1.6.6a1.4 1.4 0 0 1 .9 1.3v2.6h-2.2M8.6 16.5h6.8"/><circle cx="6.8" cy="16.7" r="1.8"/><circle cx="17.2" cy="16.7" r="1.8"/>',
 };
 
@@ -50,6 +57,82 @@ const userMeta = {
     return false;
   },
 };
+
+/* ---- what was launched: api/history ----
+   ⚠ Launches, not laps: the game does not say how a session went. */
+const launches = {
+  items: [], counts: null,
+  /* true when something is new. */
+  async load() {
+    const r = await api('history?limit=80', null, { quiet: true });
+    if (!r || !r.counts) return false;
+    const now = JSON.stringify([r.counts, r.items]);
+    const fresh = now !== this.seen;
+    this.seen = now;
+    this.counts = r.counts;
+    this.items = r.items || [];
+    return fresh;
+  },
+  n(key) { return this.counts ? (this.counts[key] || {}).n || 0 : undefined; },
+  last(key) { return this.counts ? (this.counts[key] || {}).last : undefined; },
+  text(key) {
+    const c = this.counts[key];
+    return !c ? t('Never launched') : c.n === 1 ? t('Launched once, {when}', { when: fmtAgo(c.last) })
+      : t('Launched {n} times, last {when}', { n: c.n, when: fmtAgo(c.last) });
+  },
+};
+
+/* ---- dialogs ---- */
+const topVeil = () => [...document.querySelectorAll('.pk-veil')].pop() || null;
+/* A box over the page: closes with Esc, its cross or a click outside, keeps
+   the focus inside and gives it back. head: more nodes for its title bar. */
+function openDialog(title, opts) {
+  opts = opts || {};
+  closeMenu();
+  const back = document.activeElement;
+  const veil = el('div', 'pk-veil');
+  const box = el('div', 'pk-box ' + (opts.cls || ''));
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-label', title);
+  const head = el('div', 'pk-head');
+  const x = el('button', 'icon ghost', icon(ICON.close, 16));
+  x.title = t('Close');
+  x.setAttribute('aria-label', t('Close'));
+  head.append(el('h3', null, esc(title)), ...(opts.head || []), x);
+  const body = el('div', 'pk-body' + (opts.pad === false ? '' : ' pk-pad'));
+  if (!opts.bare) box.append(head);
+  box.append(body);
+  veil.append(box);
+  let open = true;
+  const close = () => {
+    if (!open) return;
+    open = false;
+    removeEventListener('keydown', key, true);
+    if (opts.onClose) opts.onClose();
+    veil.remove();
+    if (back && back.isConnected) back.focus({ preventScroll: true });
+  };
+  const key = e => {
+    if (topVeil() !== veil || _menuClose) return;
+    if (e.key === 'Escape') {
+      if (e.target.matches && e.target.matches('.view-name')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'Tab') {
+      const all = [...box.querySelectorAll('button, input, select, textarea, a[href], [tabindex="0"]')].filter(n => !n.disabled && n.tabIndex >= 0 && n.offsetParent);
+      const a = document.activeElement, to = e.shiftKey ? all[all.length - 1] : all[0];
+      if (all.length && (!box.contains(a) || a === (e.shiftKey ? all[0] : all[all.length - 1]))) { e.preventDefault(); to.focus(); }
+    }
+  };
+  addEventListener('keydown', key, true);
+  x.onclick = close;
+  veil.onpointerdown = e => { if (e.target === veil) { e.preventDefault(); close(); } };
+  document.body.append(veil);
+  if (!opts.bare) x.focus({ preventScroll: true });
+  return { veil, box, head, body, close };
+}
 
 /* ---- menus ---- */
 let _menuClose = null;
@@ -92,7 +175,7 @@ function openFloat(anchor, box, opts) {
   };
   return place;
 }
-/* items: {label, run, danger, note, on} or null for a line. */
+/* items: {label, run, danger, note, on}, {head} for a title, or null for a line. */
 function openMenu(anchor, items, opts) {
   if (anchor.getAttribute('aria-expanded') === 'true') { closeMenu(); return; }
   const box = el('div', 'menu');
@@ -100,6 +183,7 @@ function openMenu(anchor, items, opts) {
   const ticks = items.some(i => i && i.on !== undefined);
   for (const it of items) {
     if (!it) { box.append(el('hr')); continue; }
+    if (it.head) { box.append(el('div', 'mh', esc(it.head))); continue; }
     const b = el('button', it.danger ? 'danger' : null);
     b.setAttribute('role', 'menuitem');
     if (ticks) b.append(el('span', 'tick', it.on ? icon(ICON.check, 14) : ''));
@@ -131,23 +215,35 @@ function starButton(on, label) {
 }
 
 /* ---- the template ----
-   cfg: id, scope, schema, get(item, key), plain(item), key(item), items(),
+   cfg: id (the page's name), scope, schema, get(item, key), plain(item), key(item), items(),
         name(item), issue(item), thumb(item) -> url, views() -> [{id, name, q}],
         sorts: [{id, label, field, desc, group(item), show(item) -> text}],
         chip(term) -> label, panel(box, api), detail(item, box, api),
         open(item), placeholder, count(n, total), empty(api) -> {title, text, action}
+        optional: rowName(item, grouped) -> html, groupNote(name, n) -> text (the groups are what one looks for),
+        tools: nodes for the filter bar, note: a node under the list,
+        pick: true for a list to choose from (openPicker): no detail, one click
+        opens, tabs(node) places the views.
    State survives the page being rebuilt. */
 const _libState = {};
+function libState(id) { return _libState[id] || (_libState[id] = { terms: [], text: '', sort: '', flip: false, sel: '', view: '', top: 0 }); }
+/* Go to one object of a page, whatever was filtered there. */
+function libGoto(id, key) {
+  Object.assign(libState(id), { terms: [], text: '', view: '', sel: key, reveal: true });
+  go(id);
+}
 let _lib = null;
 const LIB_ROW = 40, LIB_GROUP = 28;
 
 function libraryView(host, cfg) {
-  const st = _libState[cfg.id] || (_libState[cfg.id] = { terms: [], text: '', sort: cfg.sorts[0].id, flip: false, sel: '', view: '', top: 0 });
-  const root = el('div', userMeta.ready ? 'lib' : 'lib no-mine');
+  const st = libState(cfg.id);
+  if (!st.sort) st.sort = cfg.sorts[0].id;
+  const root = el('div', 'lib' + (userMeta.ready ? '' : ' no-mine') + (cfg.pick ? ' lib-pick' : '') + (cfg.groupNote ? ' lib-named' : ''));
   const bar = el('div', 'lib-bar');
   const left = el('div', 'lib-left');
   const right = el('div', 'lib-right');
-  root.append(bar, left, right);
+  root.append(bar, left);
+  if (!cfg.pick) root.append(right);
 
   // the filter field
   const field = el('div', 'qf');
@@ -164,7 +260,7 @@ function libraryView(host, cfg) {
   field.append(input, slash);
   field.onpointerdown = e => { if (e.target === field) { e.preventDefault(); input.focus(); } };
   const panelBtn = el('button', null, icon(ICON.filter, 15) + `<span>${esc(t('Filter'))}</span>`);
-  bar.append(field, panelBtn);
+  bar.append(field, panelBtn, ...(cfg.tools || []));
 
   // the list
   const head = el('div', 'lib-head');
@@ -183,6 +279,7 @@ function libraryView(host, cfg) {
   const none = el('div', 'lib-empty');
   none.hidden = true;
   left.append(head, lv, none);
+  if (cfg.note) left.append(cfg.note);
 
   let rows = [], order = [], height = 0, shown = new Map(), byId = new Map(), frame = 0;
   const full = () => [...st.terms, st.text].join(' ').trim();
@@ -211,11 +308,12 @@ function libraryView(host, cfg) {
     order = all.filter(Query.matcher(full(), cfg.schema, cfg.get, cfg.plain)).sort(compare(s));
     rows = [];
     byId = new Map();
-    let y = 0, g = null;
+    let y = 0, g = null, gr = null;
     for (const item of order) {
       if (s.group) {
         const name = s.group(item);
-        if (name !== g) { g = name; rows.push({ group: name, top: y, h: LIB_GROUP }); y += LIB_GROUP; }
+        if (name !== g) { g = name; gr = { group: name, top: y, h: LIB_GROUP, n: 0 }; rows.push(gr); y += LIB_GROUP; }
+        gr.n++;
       }
       const r = { item, id: cfg.key(item), group: g, top: y, h: LIB_ROW, n: byId.size };
       byId.set(r.id, r);
@@ -258,9 +356,10 @@ function libraryView(host, cfg) {
     kv.classList.toggle('no', val == null);
     const issue = cfg.issue && cfg.issue(item);
     const nm = n.querySelector('.nm');
-    if (nm.dataset.k !== cfg.name(item) + '|' + (issue || '')) {
-      nm.dataset.k = cfg.name(item) + '|' + (issue || '');
-      nm.innerHTML = esc(cfg.name(item)) + (issue ? icon(ICON.warn, 13) : '');
+    const label = cfg.rowName ? cfg.rowName(item, !!s.group) : esc(cfg.name(item));
+    if (nm.dataset.k !== label + '|' + (issue || '')) {
+      nm.dataset.k = label + '|' + (issue || '');
+      nm.innerHTML = label + (issue ? icon(ICON.warn, 13) : '');
       nm.title = issue || cfg.name(item);
     }
     const fav = !!cfg.get(item, 'fav');
@@ -270,9 +369,10 @@ function libraryView(host, cfg) {
     star.setAttribute('aria-label', star.title);
   }
 
+  const groupHtml = r => `<span>${esc(r.group)}</span>` + (cfg.groupNote ? `<span class="n">${esc(cfg.groupNote(r.group, r.n) || '')}</span>` : '');
   function make(r) {
     if (!r.item) {
-      const g = el('div', 'lv-g', esc(r.group));
+      const g = el('div', 'lv-g', groupHtml(r));
       g.style.top = r.top + 'px';
       return g;
     }
@@ -298,8 +398,9 @@ function libraryView(host, cfg) {
     n.onclick = e => {
       if (e.target.closest('.star')) { toggleFav(r.item); lv.focus({ preventScroll: true }); return; }
       select(r.id);
+      if (cfg.pick) cfg.open(r.item);
     };
-    n.ondblclick = e => { if (!e.target.closest('.star')) cfg.open(r.item); };
+    if (!cfg.pick) n.ondblclick = e => { if (!e.target.closest('.star')) cfg.open(r.item); };
     fill(n, r);
     return n;
   }
@@ -326,11 +427,18 @@ function libraryView(host, cfg) {
     for (const [r, n] of shown) if (!keep.has(r)) { n.remove(); shown.delete(r); }
     if (!stick.hidden) {
       const g = rows[firstAt(y)].group;
-      if (stick.textContent !== g) stick.textContent = g;
+      if (stick.dataset.g !== g) { stick.dataset.g = g; stick.innerHTML = groupHtml(rows.find(r => !r.item && r.group === g)); }
     }
   }
   lv.addEventListener('scroll', () => { st.top = lv.scrollTop; if (!frame) frame = requestAnimationFrame(paint); }, { passive: true });
 
+  /* The first look at a list opened on one object: that one in sight. */
+  function showSel() {
+    if (!st.reveal && !cfg.pick) return;
+    st.reveal = false;
+    const r = byId.get(st.sel);
+    if (r) lv.scrollTop = Math.max(0, r.top - Math.max(LIB_GROUP, (lv.clientHeight - LIB_ROW) / 2));
+  }
   function refill() { for (const [r, n] of shown) if (r.item) fill(n, r); }
 
   function reveal(r) {
@@ -361,6 +469,7 @@ function libraryView(host, cfg) {
   const current = () => cfg.items().find(x => cfg.key(x) === st.sel) || null;
   let detailFor = '';
   function drawDetail() {
+    if (cfg.pick) return;
     const item = current();
     if (detailFor !== st.sel) right.scrollTop = 0;
     detailFor = st.sel;
@@ -445,7 +554,7 @@ function libraryView(host, cfg) {
 
   input.oninput = () => { st.text = input.value; commit(false); changed(); };
   input.onkeydown = e => {
-    if (e.key === 'Enter') { e.preventDefault(); if (commit(true)) changed(); else lv.focus(); }
+    if (e.key === 'Enter') { e.preventDefault(); if (commit(true)) changed(); else if (cfg.pick && current() && byId.has(st.sel)) cfg.open(current()); else lv.focus(); }
     else if (e.key === 'Backspace' && !input.value && st.terms.length) { st.terms.pop(); changed(); }
     else if (e.key === 'Escape') { e.preventDefault(); if (full()) setQuery(''); else input.blur(); }
   };
@@ -558,7 +667,8 @@ function libraryView(host, cfg) {
 
   function onKey(e) {
     if (!root.isConnected) { removeEventListener('keydown', onKey); return; }
-    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || $('.pk-veil') || _menuClose) return;
+    const veil = topVeil();
+    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || (veil && !veil.contains(root)) || _menuClose) return;
     const a = document.activeElement;
     const typing = a && a.matches('input, textarea, select');
     if (e.key === '/' && !typing) { e.preventDefault(); input.focus(); input.select(); return; }
@@ -579,13 +689,13 @@ function libraryView(host, cfg) {
   const ro = new ResizeObserver(() => {
     if (!root.isConnected) { ro.disconnect(); return; }
     // the first real height arrives after the page is put on screen
-    if (!seen && lv.clientHeight) { seen = 1; if (st.top) lv.scrollTop = st.top; }
+    if (!seen && lv.clientHeight) { seen = 1; if (st.top) lv.scrollTop = st.top; showSel(); }
     paint();
   });
   ro.observe(lv);
 
   const self = {
-    root, select, setQuery, addTerm, hasTerm, termOf, toggleFav, current, drawDetail, query: full,
+    root, select, setQuery, addTerm, hasTerm, termOf, toggleFav, current, drawDetail, query: full, visible: () => order, input, picking: !!cfg.pick,
     /* One object changed: its row, the views' counts and its detail's star. */
     touch(item) {
       refill();
@@ -612,7 +722,7 @@ function libraryView(host, cfg) {
     },
   };
   host.append(root);
-  pageTabs(tabs);
+  if (cfg.pick) cfg.tabs(tabs); else pageTabs(tabs, cfg.id);
   paintChips();
   build();
   paintViews();
@@ -622,6 +732,125 @@ function libraryView(host, cfg) {
   _lib = self;
   return self;
 }
+
+/* What a filter says, in words. The same for every kind of object. */
+function fieldChip(fields, x) {
+  const f = fields[x.key];
+  if (!f) return x.raw;
+  const no = x.neg ? t('No') + ' ' : '';
+  if (x.key === 'tag') return no + '#' + x.values.join(', #');
+  if (f.type === 'bool') return t((x.yes === undefined || x.none ? false : x.yes !== x.neg) ? f.label : f.not);
+  if (x.key === 'driven' && x.exact && x.min === 0) return no + t('Never launched');
+  const name = no + t(f.label);
+  if (x.none) return name + ': ' + t('no data');
+  if (f.type !== 'num') return name + ': ' + (x.key === 'drive' ? x.value.toUpperCase() : x.value);
+  const u = f.unit ? '\u00a0' + t(f.unit) : '';
+  const n = v => fmtNum(v, v % 1 ? 1 : 0);
+  if (x.op !== ':') return `${name} ${({ '>=': '≥', '<=': '≤' })[x.op] || x.op} ${n(x.num)}${u}`;
+  if (x.exact) return `${name}: ${n(x.min)}${u}`;
+  if (x.min === -Infinity) return `${name} ≤ ${n(x.max)}${u}`;
+  if (x.max === Infinity) return `${name} ≥ ${n(x.min)}${u}`;
+  return `${name} ${n(x.min)}–${n(x.max)}${u}`;
+}
+/* The fields every object has, from what the user adds and what was launched. */
+function mineGet(key, k) {
+  const mine = userMeta.get(key);
+  if (k === 'fav') return !!mine.fav;
+  if (k === 'rating') return mine.rating || undefined;
+  if (k === 'tag') return mine.tags || [];
+  if (k === 'notes') return mine.notes || undefined;
+  if (k === 'driven') return launches.n(key);
+  if (k === 'last') return launches.last(key);
+  return undefined;
+}
+function mineSorts(get) {
+  return [
+    { id: 'rating', label: t('Rating'), field: 'rating', desc: true, show: m => (get(m, 'rating') ? get(m, 'rating') + '/5' : '') },
+    { id: 'driven', label: t('Times launched'), field: 'driven', desc: true, show: m => { const n = get(m, 'driven'); return n == null ? null : n + '×'; } },
+    { id: 'last', label: t('Last launched'), field: 'last', desc: true, show: m => (launches.counts ? (get(m, 'last') ? fmtAgo(get(m, 'last')) : '') : null) },
+  ];
+}
+/* The filter panel: lines that write the same words one can type. */
+function filterPanel(box, view, fields) {
+  const g = el('div', 'fp');
+  box.append(g);
+  const line = (label, node) => g.append(el('span', null, esc(label)), node);
+  return {
+    line,
+    range(k) {
+      const r = el('div', 'rng');
+      const now = view.termOf(k);
+      const lo = el('input'), hi = el('input');
+      for (const [i, lab] of [[lo, 'from'], [hi, 'to']]) {
+        i.inputMode = 'decimal';
+        i.placeholder = t(lab);
+        i.setAttribute('aria-label', `${t(fields[k].label)}, ${t(lab)}`);
+        i.oninput = () => {
+          const num = v => (v.replace(',', '.').match(/^\s*(\d+(\.\d+)?)/) || [])[1] || '';
+          const a = num(lo.value), b = num(hi.value);
+          view.addTerm(k, '');
+          if (a || b) view.addTerm(k, a && b ? `${k}:${a}-${b}` : a ? `${k}>=${a}` : `${k}<=${b}`);
+        };
+      }
+      if (now) {
+        const a = now.min !== undefined ? now.min : /^>/.test(now.op) ? now.num : null;
+        const b = now.max !== undefined ? now.max : /^</.test(now.op) ? now.num : null;
+        if (a != null && isFinite(a)) lo.value = a;
+        if (b != null && isFinite(b)) hi.value = b;
+      }
+      r.append(lo, el('span', null, '–'), hi, el('span', null, esc(t(fields[k].unit))));
+      line(t(fields[k].label), r);
+    },
+    /* list: [name, field, filter] */
+    toggles(label, list) {
+      const o = el('div', 'opts');
+      const redraw = () => [...o.children].forEach((b, i) => {
+        b.classList.toggle('on', view.hasTerm(list[i][2]));
+        b.setAttribute('aria-pressed', String(view.hasTerm(list[i][2])));
+      });
+      for (const [name, key, raw] of list) {
+        const b = el('button', 'tag', esc(name));
+        b.onclick = () => { view.addTerm(key, view.hasTerm(raw) && key !== 'tag' ? '' : raw); redraw(); };
+        o.append(b);
+      }
+      redraw();
+      line(label, o);
+    },
+    mine(kind) {
+      this.toggles(t('Rating'), [3, 4, 5].map(n => [n + (n < 5 ? '+' : ''), 'rating', 'rating>=' + n]));
+      const tags = allTags(kind);
+      if (tags.length) this.toggles(t('Tags'), tags.slice(0, 14).map(n => ['#' + n, 'tag', '#' + Query.quote(n)]));
+    },
+    example(ex) {
+      g.append(el('div', 'full', esc(t('You can also type it: {ex}', { ex: '\u0001' })).replace('\u0001', `<br><code>${esc(ex)}</code>`)));
+    },
+  };
+}
+
+/* The common list in a dialog, to choose one. cfg as for libraryView; open
+   gets what was chosen. Keeps its filter for the next time, not its text. */
+function openPicker(title, cfg) {
+  const st = libState(cfg.id);
+  Object.assign(st, { text: '', top: 0, sel: cfg.now || '' });
+  const tabs = el('div', 'pk-tabs');
+  const dlg = openDialog(title, { cls: 'pk-list', head: [tabs], pad: false });
+  const luck = el('button', null, icon(ICON.dice, 15) + `<span>${esc(t('Random'))}</span>`);
+  luck.title = t('Any of the ones in the list');
+  const choose = item => { dlg.close(); cfg.open(item); };
+  luck.onclick = () => {
+    const all = view.visible(), rest = all.filter(x => cfg.key(x) !== cfg.now);
+    if (all.length) choose(anyOf(rest.length ? rest : all));
+  };
+  const view = libraryView(dlg.body, { ...cfg, pick: true, open: choose, tabs: n => tabs.append(n), tools: [luck] });
+  view.input.focus({ preventScroll: true });
+  return { view, close: dlg.close };
+}
+/* The views every library starts with. */
+function readyViews() {
+  return [{ name: t('All'), q: '' }, ...(userMeta.ready ? [{ name: t('Favourites'), q: 'fav:yes' }] : []), { name: t('Mods'), q: 'mod:yes' },
+    ...(launches.counts ? [{ name: t('Not launched yet'), q: 'driven:0' }] : [])];
+}
+const anyOf = list => list[Math.floor(Math.random() * list.length)];
 
 /* What the user adds to an object, the same on every detail. */
 function mineBox(key, view, item) {

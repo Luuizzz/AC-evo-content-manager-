@@ -23,14 +23,13 @@ let brTags = {};
    one at a time and back off politely when it is busy. */
 async function evoshareFrom(s) {
   const base = s.share_url;
-  toast('Asking ' + (s.name || s.server_ip) + ' what it shares…');
+  toast(t('Asking {name} what it shares…', { name: s.name || s.server_ip }));
   const m = await api('evoshare/manifest?base=' + encodeURIComponent(base));
-  if (!m.ok) { toast(m.error || 'that share did not answer', true); return; }
+  if (!m.ok) { toast(m.error || t('That share did not answer'), true); return; }
   const items = m.content || [];
-  if (!items.length) { toast('that share publishes nothing', true); return; }
+  if (!items.length) { toast(t('That share publishes nothing'), true); return; }
   if (m.max && m.active >= m.max) {
-    toast('That host is busy (' + m.active + '/' + m.max
-          + ' downloads) — try again shortly', true);
+    toast(t('That host is busy ({n}/{max} downloads): try again shortly', { n: m.active, max: m.max }), true);
     return;
   }
   /* ⚠ Plan EVERY item, not just the first. A host lists one entry per thing,
@@ -38,7 +37,7 @@ async function evoshareFrom(s) {
      content[0] meant the cars were invisible and "Get content" looked like it
      had nothing to offer. contentFrom's ACECM path already learned this; this
      path repeated the mistake. */
-  toast('Checking what you already have…');
+  toast(t('Checking what you already have…'));
   const plans = [];
   for (const it of items) {
     const kind = it.kind === 'car' ? 'car' : 'track';
@@ -48,18 +47,14 @@ async function evoshareFrom(s) {
     if (p && p.ok && (p.need || []).length) plans.push({ it, kind, p });
   }
   if (!plans.length) {
-    toast('You already have everything ' + (s.name || s.server_ip)
-          + ' publishes');
+    toast(t('You already have everything {name} shares', { name: s.name || s.server_ip }));
     return;
   }
   const bytes = plans.reduce((a, x) => a + (x.p.bytes || 0), 0);
   const lines = plans.map(x => '  • ' + (x.it.name || x.it.id)
-    + ' (' + x.kind + ', ' + ((x.it.bytes || 0) / 1e9).toFixed(2) + ' GB)');
-  if (!await ask('Download ' + plans.length + ' item'
-      + (plans.length === 1 ? '' : 's') + ' from '
-      + (s.name || s.server_ip) + '?\n\n' + lines.join('\n')
-      + '\n\nTotal ' + (bytes / 1e9).toFixed(2) + ' GB, from that server\'s '
-      + 'own machine rather than from ACECM.')) return;
+    + ' (' + t(x.kind === 'car' ? 'car' : 'track') + ', ' + ((x.it.bytes || 0) / 1e9).toFixed(2) + ' GB)');
+  if (!await ask(t('Download {n} item(s) from {name}?', { n: plans.length, name: s.name || s.server_ip }) + '\n\n' + lines.join('\n')
+      + '\n\n' + t('Total {size} GB, from that server’s own PC.', { size: (bytes / 1e9).toFixed(2) }), t('Download'))) return;
   evoshareQueue(base, plans.slice());
 }
 
@@ -69,7 +64,7 @@ async function evoshareQueue(base, queue) {
   const next = async () => {
     const job = queue.shift();
     if (!job) {
-      toast('All downloads finished');
+      toast(t('All downloads finished'));
       /* ⚠ Rebuild the page that is showing. The car picker filters what the
          server allows against what you HAVE, and both lists were read before
          the download - so a car that just arrived was still absent and the
@@ -83,10 +78,9 @@ async function evoshareQueue(base, queue) {
     const r = await api('evoshare/start',
                         { base, file: job.it.file, kind: job.kind,
                           folder: job.it.id || '' });
-    if (!r.ok) { toast(r.error || 'could not start', true); return; }
-    toast('Downloading ' + (job.it.name || job.it.id) + ' — '
-          + ((job.it.bytes || 0) / 1e9).toFixed(2) + ' GB'
-          + (queue.length ? ' (' + queue.length + ' more after this)' : ''));
+    if (!r.ok) { toast(r.error || t('Could not start'), true); return; }
+    toast(t('Downloading {name} ({size} GB)', { name: job.it.name || job.it.id, size: ((job.it.bytes || 0) / 1e9).toFixed(2) })
+          + (queue.length ? ' · ' + t('{n} more after this', { n: queue.length }) : ''));
     /* ⚠ Show the shared bar NOW rather than on the next poll tick. Without
        this there is a gap at the start of every item where nothing on screen
        says a multi-GB download has begun - which is the whole reason this
@@ -120,22 +114,19 @@ function evoshareWatch(item, onDone, jobId) {
          .json descriptor or it simply never appears in the car list. Say
          which of those actually happened. */
       if (st.needs_close) {
-        toast('Downloaded ' + (item.name || item.id)
-              + ' — close the game, then press Get content again to add it '
-              + 'to the track list', true);
+        toast(t('Downloaded {name}: close the game and press Get content again to add it to the track list', { name: item.name || item.id }), true);
       } else if (st.registered === false) {
-        toast('Downloaded ' + (item.name || item.id) + ' — but '
-              + (st.note || 'it is not in the track list yet'), true);
+        toast(t('Downloaded {name}, but {why}', { name: item.name || item.id, why: st.note || t('it is not in the track list yet') }), true);
       } else if (st.kind === 'car' && st.note) {
-        toast('Downloaded ' + (item.name || item.id) + ' — ' + st.note, true);
+        toast(t('Downloaded {name}: {why}', { name: item.name || item.id, why: st.note }), true);
       } else {
-        toast('Installed ' + (item.name || item.id));
+        toast(t('Installed {name}', { name: item.name || item.id }));
       }
       if (onDone) onDone();
     } else if (st.phase === 'error') {
-      toast(st.error || 'download failed', true);
+      toast(st.error || t('Download failed'), true);
     } else if (st.phase === 'cancelled') {
-      toast('Download cancelled');
+      toast(t('Download cancelled'));
     }
   });
 }
@@ -147,20 +138,20 @@ async function contentFrom(s, onlyId) {
      it can only ever answer "not sharing". Take its own share when the
      directory gave us one, and keep the ACECM protocol for everything else. */
   if (s.share_url) return evoshareFrom(s);
-  toast('Looking for ACECM on ' + s.server_ip + '…');
+  toast(t('Looking for ACECM on {host}…', { host: s.server_ip }));
   const d = await api(`browser/discover?host=${encodeURIComponent(s.server_ip)}`);
-  if (!d.ok) { toast(d.error || 'host is not sharing content', true); return; }
+  if (!d.ok) { toast(d.error || t('That host is not sharing content'), true); return; }
   // an evoview server's content is fetched from its own page, not with the
   // game's servers (and the other way round)
   d.servers = (d.servers || []).filter(e => onlyId ? e.id === onlyId : e.kind !== 'evonet');
   if (!d.servers.length) {
-    toast(onlyId ? 'That server offers no content to download' : 'That host runs ACECM but publishes no content', true); return;
+    toast(onlyId ? t('That server offers no content to download') : t('That host runs ACECM but shares no content'), true); return;
   }
   // ⚠ Ask about EVERYTHING the host publishes, not just the entry matching
   // the track. A host lists one entry per thing - tracks and car mods - so
   // picking one meant the car mods were never fetched, and a server needing
   // both looked half-satisfied.
-  toast('Checking what you need…');
+  toast(t('Checking what you need…'));
   const plans = await Promise.all(d.servers.map(e =>
     api(`browser/plan?base=${encodeURIComponent(d.base)}`
         + `&id=${encodeURIComponent(e.id)}`).then(p => ({ e, p }))));
@@ -173,7 +164,7 @@ async function contentFrom(s, onlyId) {
                                    || (x.p.confirm_replace || []).length
                                    || (x.p.confirm_remove || []).length));
   if (!wanted.length) {
-    toast('You already have everything this host offers'); return;
+    toast(t('You already have everything this host offers')); return;
   }
   /* ⚠ The host's manifest decides what gets overwritten and deleted. Name
      every existing file that would be, so a host cannot quietly replace or
@@ -186,11 +177,11 @@ async function contentFrom(s, onlyId) {
   const removing = [...all('stale'), ...all('confirm_remove')];
   const listOf = (title, a) => a.length
     ? `\n\n${title} (${a.length}):\n` + a.slice(0, 20).map(p => '  ' + p).join('\n')
-      + (a.length > 20 ? `\n  …and ${a.length - 20} more` : '')
+      + (a.length > 20 ? '\n  ' + t('…and {n} more', { n: a.length - 20 }) : '')
     : '';
-  const changes = listOf('These existing files will be REPLACED', replacing)
-    + listOf('These existing files will be DELETED', removing)
-    + (confirm.length ? `\n\n${confirm.length} of them were not installed from this host.` : '');
+  const changes = listOf(t('These existing files will be REPLACED'), replacing)
+    + listOf(t('These existing files will be DELETED'), removing)
+    + (confirm.length ? '\n\n' + t('{n} of them were not installed from this host.', { n: confirm.length }) : '');
   const files = wanted.reduce((a, x) => a + (x.p.need || []).length
                                     + (x.p.confirm_replace || []).length, 0);
   const fixing = wanted.reduce((a, x) => a + (x.p.needs_register || []).length, 0);
@@ -198,19 +189,17 @@ async function contentFrom(s, onlyId) {
   // compressed packages (the host builds them; this ACECM rebuilds them
   // from the game): what actually comes down the wire
   const dl = wanted.reduce((a, x) => a + (x.p.download_bytes === undefined ? (x.p.bytes || 0) : x.p.download_bytes), 0);
-  const size = (+totalMb > 0 && dl / 1e6 < +totalMb - 1) ? totalMb + ' MB -> ' + (dl / 1e6).toFixed(0) + ' MB to download (compressed)' : totalMb + ' MB';
+  const size = (+totalMb > 0 && dl / 1e6 < +totalMb - 1) ? t('{total} MB, {dl} MB to download (compressed)', { total: totalMb, dl: (dl / 1e6).toFixed(0) }) : totalMb + ' MB';
   if (!files && fixing && !changes) {
-    if (!await ask(fixing + ' track(s) are already downloaded but missing from '
-        + "the game's track list.\n\nAdd them now? "
-        + '(Assetto Corsa EVO must be closed.)')) return;
+    if (!await ask(t("{n} track(s) are downloaded but missing from the game's track list.\n\nAdd them now? (Assetto Corsa EVO must be closed.)", { n: fixing }), t('Add'))) return;
   } else if (!await ask(wanted.map(x => '• ' + x.e.name).join('\n')
-      + `\n\nMissing ${files} file(s), ${size}.`
-      + (fixing ? `\n${fixing} track(s) also need adding to the game.` : '')
+      + '\n\n' + t('Missing {n} file(s), {size}.', { n: files, size })
+      + (fixing ? '\n' + t('{n} track(s) also need adding to the game.', { n: fixing }) : '')
       + changes
-      + `\n\nDownload from ${d.base} and install?`)) return;
+      + '\n\n' + t('Download from {base} and install?', { base: d.base }), t('Download'))) return;
   const r = await api('browser/install',
                       { base: d.base, ids: wanted.map(x => x.e.id), confirm });
-  if (!r.ok) { toast(r.error || 'install failed', true); return; }
+  if (!r.ok) { toast(r.error || t('Install failed'), true); return; }
   // ⚠ This used to be one line of text in the page, which is why a download
   // that was working looked like nothing was happening: no bar, no rate, no
   // idea whether a 4 GB track was moving or stuck. Reuse the same progress
@@ -227,14 +216,14 @@ async function contentFrom(s, onlyId) {
     const st = await api('browser/status');
     if (bar) {
       bar.textContent = st.total
-        ? `${st.detail} — ${mb(st.done || 0)} of ${mb(st.total)}`
+        ? t('{what}: {done} of {total}', { what: st.detail, done: mb(st.done || 0), total: mb(st.total) })
         : (st.detail || '');
     }
     if (st.state === 'done' || st.state === 'error') {
       clearInterval(poll);
       const secs = Math.round((Date.now() - started) / 1000);
       toast(st.state === 'done'
-        ? `Content installed in ${secs}s — you can join now`
+        ? t('Content installed in {n} s: you can join now', { n: secs })
         : st.detail, st.state === 'error');
       brLocal = await api('browser/local');
       // ⚠ Refresh whatever page the user is actually ON. This only ever
@@ -256,20 +245,17 @@ async function contentFrom(s, onlyId) {
 
 function fetchHostCard() {
   const c = el('div', 'card');
-  c.innerHTML = '<h2>Fetch from a hosted ACECM</h2>'
-    + '<div class="tiny dim" style="margin-bottom:10px">If someone is hosting '
-    + 'a modded server, they copy a share link from their Content page. Paste '
-    + 'it here — you do not need the in-game list for this. '
-    + '<code>http://192.168.1.10:8092</code> or just the IP.</div>';
+  c.innerHTML = '<h2>' + t('Get content from another ACECM') + '</h2>'
+    + '<div class="tiny dim" style="margin-bottom:10px">' + t('If someone hosts a server with mods, paste the link they copy from their Mods and sharing page, or just the IP.') + '</div>';
   const row = el('div', 'row wrap');
   const inp = el('input');
-  inp.placeholder = 'http://host:8092  or  1.2.3.4';
+  inp.placeholder = t('http://host:8092 or 1.2.3.4');
   inp.dataset.keep = '1';   // survives the page rebuilding under you
   inp.style.minWidth = '18em';
-  const go = el('button', null, 'Fetch content');
+  const go = el('button', null, t('Get content'));
   go.onclick = async () => {
     const host = inp.value.trim();
-    if (!host) { toast('Paste the host’s ACECM link first', true); return; }
+    if (!host) { toast(t('Paste the host’s ACECM link first'), true); return; }
     await contentFrom({ server_ip: host });
   };
   inp.onkeydown = e => { if (e.key === 'Enter') go.onclick(); };

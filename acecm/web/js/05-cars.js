@@ -23,14 +23,14 @@ const CAR_FIELDS = {
   fav: { type: 'bool', alias: ['favorito', 'favourite'], label: 'Favourite', not: 'Not favourite' },
   mod: { type: 'bool', alias: ['mods'], label: 'Mod', not: 'Not a mod' },
   broken: { type: 'bool', alias: ['rotos', 'roto', 'errors'], label: 'Broken', not: 'Not broken' },
-  driven: { type: 'num', alias: ['veces', 'lanzado'], label: 'Times driven' },
+  driven: { type: 'num', alias: ['veces', 'lanzado'], label: 'Times launched' },
   notes: { type: 'text', alias: ['apuntes'], label: 'Notes' },
 };
 const DRIVE_WORD = { RWD: 'rear', FWD: 'front', AWD: 'all-wheel' };
 const SPEC_OF = { power: 'power_hp', torque: 'torque_nm', weight: 'mass_kg', pw: 'hp_per_tonne', accel: 'accel_s',
   drive: 'drive', gears: 'gears', revs: 'redline_rpm', engine: 'displacement_l', pi: 'pi' };
 
-const carsData = { list: [], specs: {}, counts: null, mods: new Map(), viewer: null, variant: {}, pending: false };
+const carsData = { list: [], specs: {}, viewer: null, variant: {}, pending: false };
 
 /* A value of a spec sheet, or undefined: what is missing is never 0. */
 function specValue(spec, field) {
@@ -46,15 +46,9 @@ function specGuess(spec, field) {
 function carKey(m) { return 'car:' + m.model; }
 function carGet(m, k) {
   if (k in SPEC_OF || k === 'speed' || k === 'turbo') return specValue(carsData.specs[m.model], k);
-  const mine = userMeta.get(carKey(m));
-  if (k === 'fav') return !!mine.fav;
-  if (k === 'rating') return mine.rating || undefined;
-  if (k === 'tag') return mine.tags || [];
-  if (k === 'notes') return mine.notes || undefined;
-  if (k === 'driven') return carsData.counts ? ((carsData.counts[carKey(m)] || {}).n || 0) : undefined;
-  if (k === 'last') return carsData.counts ? (carsData.counts[carKey(m)] || {}).last : undefined;
   if (k === 'broken') return !!carIssue(m);
-  return m[k];
+  if (k === 'brand' || k === 'mod') return m[k];
+  return mineGet(carKey(m), k);
 }
 function carNum(k, v, est) {
   const f = CAR_FIELDS[k];
@@ -124,30 +118,11 @@ function carSorts() {
     { id: 'brand', label: t('Brand'), field: 'brand', group: m => m.brand || t('Mods'), show: power.show },
     { id: 'name', label: t('Name'), show: power.show },
     power, num('weight'), num('pw', true), num('accel'), num('speed', true), num('pi', true),
-    { id: 'rating', label: t('Rating'), field: 'rating', desc: true, show: m => (carGet(m, 'rating') ? carGet(m, 'rating') + '/5' : '') },
-    { id: 'driven', label: t('Times driven'), field: 'driven', desc: true, show: m => { const n = carGet(m, 'driven'); return n == null ? null : n + '×'; } },
-    { id: 'last', label: t('Last driven'), field: 'last', desc: true, show: m => (carsData.counts ? (carGet(m, 'last') ? fmtAgo(carGet(m, 'last')) : '') : null) },
+    ...mineSorts(carGet),
   ];
 }
 
-function carChip(x) {
-  const f = CAR_FIELDS[x.key];
-  if (!f) return x.raw;
-  if (x.key === 'tag') return (x.neg ? t('No') + ' ' : '') + '#' + x.values.join(', #');
-  if (f.type === 'bool') return t((x.yes === undefined || x.none ? false : x.yes !== x.neg) ? f.label : f.not);
-  const no = x.neg ? t('No') + ' ' : '';
-  if (x.key === 'driven' && x.exact && x.min === 0) return no + t('Never driven');
-  const name = no + t(f.label);
-  if (x.none) return name + ': ' + t('no data');
-  if (f.type !== 'num') return name + ': ' + (x.key === 'drive' ? x.value.toUpperCase() : x.value);
-  const u = f.unit ? '\u00a0' + t(f.unit) : '';
-  const n = v => fmtNum(v, v % 1 ? 1 : 0);
-  if (x.op !== ':') return `${name} ${({ '>=': '≥', '<=': '≤' })[x.op] || x.op} ${n(x.num)}${u}`;
-  if (x.exact) return `${name}: ${n(x.min)}${u}`;
-  if (x.min === -Infinity) return `${name} ≤ ${n(x.max)}${u}`;
-  if (x.max === Infinity) return `${name} ≥ ${n(x.min)}${u}`;
-  return `${name} ${n(x.min)}–${n(x.max)}${u}`;
-}
+const carChip = x => fieldChip(CAR_FIELDS, x);
 
 /* The filter a click on a number writes: cars about like this one. */
 function carsAlike(k, v) {
@@ -160,9 +135,7 @@ function carsAlike(k, v) {
 }
 
 function carsPanel(box, view) {
-  const g = el('div', 'fp');
-  const line = (label, node) => g.append(el('span', null, esc(label)), node);
-
+  const f = filterPanel(box, view, CAR_FIELDS);
   const brand = el('select');
   brand.setAttribute('aria-label', t('Brand'));
   const any = el('option', null, esc(t('Any')));
@@ -176,7 +149,7 @@ function carsPanel(box, view) {
     brand.append(o);
   });
   brand.onchange = () => view.addTerm('brand', brand.value && 'brand:' + Query.quote(brand.value));
-  line(t('Brand'), brand);
+  f.line(t('Brand'), brand);
 
   const seg = el('div', 'seg');
   const paintSeg = () => {
@@ -192,62 +165,20 @@ function carsPanel(box, view) {
     }
   };
   paintSeg();
-  line(t('Drivetrain'), seg);
+  f.line(t('Drivetrain'), seg);
 
-  for (const k of ['power', 'weight']) {
-    const r = el('div', 'rng');
-    const now = view.termOf(k);
-    const lo = el('input'), hi = el('input');
-    for (const [i, lab] of [[lo, 'from'], [hi, 'to']]) {
-      i.inputMode = 'numeric';
-      i.placeholder = t(lab);
-      i.setAttribute('aria-label', `${t(CAR_FIELDS[k].label)}, ${t(lab)}`);
-      i.oninput = () => {
-        const a = lo.value.replace(/\D/g, ''), b = hi.value.replace(/\D/g, '');
-        view.addTerm(k, '');
-        if (a || b) view.addTerm(k, a && b ? `${k}:${a}-${b}` : a ? `${k}>=${a}` : `${k}<=${b}`);
-      };
-    }
-    if (now) {
-      const a = now.min !== undefined ? now.min : /^>/.test(now.op) ? now.num : null;
-      const b = now.max !== undefined ? now.max : /^</.test(now.op) ? now.num : null;
-      if (a != null && isFinite(a)) lo.value = a;
-      if (b != null && isFinite(b)) hi.value = b;
-    }
-    r.append(lo, el('span', null, '–'), hi, el('span', null, esc(t(CAR_FIELDS[k].unit))));
-    line(t(CAR_FIELDS[k].label), r);
-  }
-
-  const toggles = (label, list) => {
-    const o = el('div', 'opts');
-    for (const [name, key, raw] of list) {
-      const b = el('button', 'tag' + (view.hasTerm(raw) ? ' on' : ''), esc(name));
-      b.setAttribute('aria-pressed', String(view.hasTerm(raw)));
-      b.onclick = () => { view.addTerm(key, view.hasTerm(raw) && key !== 'tag' ? '' : raw); redraw(); };
-      o.append(b);
-    }
-    const redraw = () => [...o.children].forEach((b, i) => {
-      b.classList.toggle('on', view.hasTerm(list[i][2]));
-      b.setAttribute('aria-pressed', String(view.hasTerm(list[i][2])));
-    });
-    line(label, o);
-  };
-  toggles(t('Rating'), [3, 4, 5].map(n => [n + (n < 5 ? '+' : ''), 'rating', 'rating>=' + n]));
-  const tags = allTags('car');
-  if (tags.length) toggles(t('Tags'), tags.slice(0, 14).map(n => ['#' + n, 'tag', '#' + Query.quote(n)]));
-  toggles(t('Only'), [[t('Favourites'), 'fav', 'fav:yes'], [t('Mods'), 'mod', 'mod:yes'], [t('Not driven yet'), 'driven', 'driven:0'], [t('Broken'), 'broken', 'broken:yes']]);
-
-  g.append(el('div', 'full', esc(t('You can also type it: {ex}', { ex: '\u0001' })).replace('\u0001', '<br><code>brand:bmw power&gt;400 drive:rwd #gt3</code>')));
-  box.append(g);
+  f.range('power');
+  f.range('weight');
+  f.mine('car');
+  f.toggles(t('Only'), [[t('Favourites'), 'fav', 'fav:yes'], [t('Mods'), 'mod', 'mod:yes'], [t('Not launched yet'), 'driven', 'driven:0'],
+    ...(view.picking ? [] : [[t('Broken'), 'broken', 'broken:yes']])]);
+  f.example('brand:bmw power>400 drive:rwd #gt3');
 }
 
 /* Drive with this car: the page takes over everything else from last time. */
 function driveCar(m) {
   const p = carPreset(m);
-  if (!p) return;
-  _driveRoam = false;
-  _driveSel = { ...(_driveSel || {}), via: 'sp', roam: false, car: p.id };
-  go('drive');
+  if (p) driveWith({ car: p.id });
 }
 function carPreset(m) { return m.presets.find(p => p.id === carsData.variant[m.model]) || m.presets[0] || null; }
 
@@ -317,11 +248,7 @@ function carDetail(m, box, view) {
   };
   if (m.brand) sub.append(link(m.brand, 'brand', 'brand:' + Query.quote(m.brand)));
   sub.append(link(t(m.mod ? 'Mod' : 'From the game'), 'mod', 'mod:' + (m.mod ? 'yes' : 'no')));
-  if (carsData.counts) {
-    const c = carsData.counts[carKey(m)];
-    sub.append(el('span', null, esc(!c ? t('Never driven') : c.n === 1 ? t('Launched once, {when}', { when: fmtAgo(c.last) })
-      : t('Launched {n} times, last {when}', { n: c.n, when: fmtAgo(c.last) }))));
-  }
+  if (launches.counts) sub.append(el('span', null, esc(launches.text(carKey(m)))));
   body.append(sub);
 
   const acts = el('div', 'dt-acts');
@@ -501,25 +428,7 @@ function carMenu(m, x) {
 /* Which of your servers take this car. All its variants go together: half of
    them allowed looks the same as all in the game's own list. */
 async function carServers(m) {
-  const veil = el('div', 'pk-veil');
-  const box = el('div', 'pk-box');
-  box.setAttribute('role', 'dialog');
-  box.setAttribute('aria-modal', 'true');
-  const head = el('div', 'pk-head');
-  const x = el('button', 'icon ghost', icon(ICON.close, 16));
-  x.setAttribute('aria-label', t('Close'));
-  head.append(el('h3', null, esc(t('Allow {name}', { name: m.name }))), x);
-  const body = el('div', 'pk-body pk-pad');
-  box.append(head, body);
-  veil.append(box);
-  document.body.append(veil);
-  const back = document.activeElement;
-  const close = () => { veil.remove(); removeEventListener('keydown', key, true); if (back && back.isConnected) back.focus(); };
-  const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-  addEventListener('keydown', key, true);
-  x.onclick = close;
-  veil.onclick = e => { if (e.target === veil) close(); };
-  x.focus();
+  const { body, close } = openDialog(t('Allow {name}', { name: m.name }));
   const r = await api('profiles');
   const list = (r && r.profiles) || [];
   if (!list.length) {
@@ -567,9 +476,27 @@ function carsEmpty(x) {
   if (q === 'fav:yes') return { title: t('No favourites yet'), text: t('Mark a car with the star and it stays here.') };
   if (q === 'mod:yes') return { title: t('Your own cars show up here'), text: t('Drop a mod on the window, or use Install.'), action: [t('Install'), pickInstall] };
   if (q === 'broken:yes') return { title: t('Everything in order'), text: t('No mod is missing files.') };
-  if (q === 'driven:0') return { title: t('You have driven them all'), text: t('Every car in your library has been launched from ACECM.') };
+  if (q === 'driven:0') return { title: t('You have launched them all'), text: t('Every car in your library has been launched from ACECM.') };
   return { title: t('Nothing matches'), action: [t('Clear filter'), x.clear] };
 }
+
+/* The list of cars for libraryView, on its page and where one is chosen. */
+function carsList(items) {
+  return {
+    id: 'cars', scope: 'cars', label: t('Cars'), icon: ICON.car,
+    schema: CAR_FIELDS, get: carGet, items,
+    key: m => m.model, metaKey: carKey, name: m => m.name, plain: carPlain,
+    issue: m => { const i = carIssue(m); return i && `${i.title}. ${i.why}`; },
+    thumb: carThumb, sorts: carSorts(), chip: carChip, panel: carsPanel,
+    placeholder: t('Filter cars, for example {ex}', { ex: 'brand:bmw power>400 #gt3' }),
+    count: (n, all) => (n === all ? (n === 1 ? t('1 car') : t('{n} cars', { n: fmtNum(n) })) : t('{n} of {total}', { n: fmtNum(n), total: t('{n} cars', { n: fmtNum(all) }) })),
+    views: () => {
+      const bad = items().filter(carIssue).length;
+      return [...readyViews(), ...(bad ? [{ name: t('Broken'), q: 'broken:yes', n: bad }] : [])];
+    },
+  };
+}
+const carPlain = m => [m.name, m.brand, m.model, ...(carGet(m, 'tag') || []), ...m.presets.map(x => x.variant || '')].join(' ');
 
 async function carsPage() {
   const quiet = { quiet: true };
@@ -588,22 +515,7 @@ async function carsPage() {
   carsData.list = carModels(cat.cars, audit, side);
   const list = carsData.list;
 
-  const view = libraryView(p, {
-    id: 'cars', scope: 'cars', label: t('Cars'), icon: ICON.car,
-    schema: CAR_FIELDS, get: carGet, items: () => list,
-    key: m => m.model, metaKey: carKey, name: m => m.name,
-    plain: m => [m.name, m.brand, m.model, ...(carGet(m, 'tag') || []), ...m.presets.map(x => x.variant || '')].join(' '),
-    issue: m => { const i = carIssue(m); return i && `${i.title}. ${i.why}`; },
-    thumb: carThumb, sorts: carSorts(), chip: carChip, panel: carsPanel, detail: carDetail, open: driveCar, empty: carsEmpty,
-    placeholder: t('Filter cars, for example {ex}', { ex: 'brand:bmw power>400 #gt3' }),
-    count: (n, all) => (n === all ? (n === 1 ? t('1 car') : t('{n} cars', { n: fmtNum(n) })) : t('{n} of {total}', { n: fmtNum(n), total: t('{n} cars', { n: fmtNum(all) }) })),
-    views: () => {
-      const bad = list.filter(carIssue).length;
-      return [{ name: t('All'), q: '' }, ...(userMeta.ready ? [{ name: t('Favourites'), q: 'fav:yes' }] : []), { name: t('Mods'), q: 'mod:yes' },
-        ...(carsData.counts ? [{ name: t('Not driven yet'), q: 'driven:0' }] : []),
-        ...(bad ? [{ name: t('Broken'), q: 'broken:yes', n: bad }] : [])];
-    },
-  });
+  const view = libraryView(p, { ...carsList(() => list), detail: carDetail, open: driveCar, empty: carsEmpty });
 
   // the rest arrives on its own and finds its place waiting
   const here = () => view.root.isConnected;
@@ -617,12 +529,7 @@ async function carsPage() {
     if (carsData.pending && tries > 0) setTimeout(() => { if (here()) specs(tries - 1); }, 2500);
   };
   specs(80);
-  api('history?limit=1', null, quiet).then(r => {
-    if (!here() || !r || !r.counts) return;
-    const changed = JSON.stringify(r.counts) !== JSON.stringify(carsData.counts);
-    carsData.counts = r.counts;
-    if (changed) view.refresh(true);
-  });
+  launches.load().then(fresh => { if (fresh && here()) view.refresh(true); });
   api('viewer/cars', null, { quiet: true }).then(r => {
     if (!here()) return;
     const first = !carsData.viewer;

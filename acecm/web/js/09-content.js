@@ -28,18 +28,14 @@ async function shareCard(p) {
   const autoWho = {};
   ((autoInfo && autoInfo.servers) || []).forEach(sv => {
     ((sv.needs && sv.needs.tracks) || []).forEach(t => {
-      (autoWho[t] = autoWho[t] || []).push(sv.name || 'a server');
+      (autoWho[t] = autoWho[t] || []).push(sv.name || tt('a server'));
     });
   });
   const c = el('div', 'card');
-  c.innerHTML = '<h2>Shared for download</h2>'
-    + '<div class="tiny dim" style="margin-bottom:10px">A player who does not '
-    + 'have your track cannot join, and the game will not send it to them. '
-    + 'Share or stop each imported track below. The hosted server\'s track '
-    + 'starts shared so joiners can download it; Stop sharing turns that off. '
-    + 'Copy the link; they paste it into '
-    + '<b>Server browser → Fetch from ACECM</b>. Stock tracks everyone already '
-    + 'has are not listed.</div>';
+  c.innerHTML = '<h2>' + tt('Shared for download') + '</h2>'
+    + '<div class="tiny dim" style="margin-bottom:10px">'
+    + tt('A player without your track cannot join, and the game will not send it. Share what they need and give them the link: they paste it under <b>Get content from another ACECM</b>. The track of a server you host starts shared.')
+    + '</div>';
   // ⚠ TWO links, labelled by who they are for. Handing out one LAN address and
   // telling people to "swap in your public IP" is how a share link that cannot
   // possibly work gets sent to a friend on another network - the server list
@@ -55,10 +51,10 @@ async function shareCard(p) {
     inp.value = url;
     inp.style.minWidth = '18em';
     inp.onclick = () => inp.select();
-    const copy = el('button', 'sm' + (primary ? ' primary' : ''), 'Copy');
+    const copy = el('button', 'sm', tt('Copy'));
     copy.onclick = async () => {
       try { await navigator.clipboard.writeText(url); } catch (e) {}
-      toast('Copied ' + url);
+      toast(tt('Copied {what}', { what: url }));
     };
     box.append(inp, copy);
     wrap.append(box);
@@ -67,36 +63,33 @@ async function shareCard(p) {
   }
 
   if (share.public_url) {
-    c.append(linkRow('For anyone outside your network', share.public_url,
-      esc(share.public_note || ''), true));
+    c.append(linkRow(tt('For anyone outside your network'), share.public_url,
+      share.public_note ? esc(tt('They also need TCP {port} forwarded to this PC on your router.', { port: share.port })) : '', true));
   } else if (share.public_note) {
     c.append(el('div', 'tiny dim', esc(share.public_note)));
   }
   if (share.lan_url) {
-    c.append(linkRow('For someone on your own network', share.lan_url,
-      `They need <b>TCP ${share.port}</b> open in Windows Firewall. `
-      + 'ACECM stays open while they download.', !share.public_url));
+    c.append(linkRow(tt('For someone on your own network'), share.lan_url,
+      tt('They need <b>TCP {port}</b> open in Windows Firewall. ACECM must stay open while they download.', { port: esc(share.port) }), !share.public_url));
   }
   if (share.lan_url || share.public_url) {
     c.append(el('div', 'tiny dim',
-      `Joining also needs the game server itself: <b>TCP+UDP 9700</b>. `
-      + `From the internet, forward <b>${share.port}</b> and <b>9700</b> to `
-      + 'this PC.'));
+      tt('Joining also needs the game server: <b>TCP+UDP 9700</b>. From the internet, forward <b>{port}</b> and <b>9700</b> to this PC.', { port: esc(share.port) })));
   }
   if (!rows.length) {
-    c.append(el('div', 'empty', 'No imported tracks yet'));
+    c.append(el('div', 'empty', tt('No imported tracks yet')));
   } else {
     rows.forEach(([name, folder]) => {
       const row = el('div', 'chk');
       const auto = (autoWho[folder] || []);
       const on = auto.length || !!shared[folder];
       const why = auto.length
-        ? 'shared for ' + auto.join(', ')
-        : (shared[folder] ? 'shared manually' : 'not needed by any server yet');
+        ? tt('shared for {who}', { who: auto.join(', ') })
+        : (shared[folder] ? tt('shared by you') : tt('no server needs it yet'));
       row.innerHTML = `<span class="name"><b>${esc(name)}</b>`
         + `<div class="tiny dim">${esc(folder)} — ${esc(why)}</div></span>`
         + `<span class="pill ${on ? 'on' : 'off'}"><i class="dot"></i>`
-        + `${on ? 'shared' : 'idle'}</span>`;
+        + `${esc(on ? tt('shared') : tt('not shared'))}</span>`;
       row.append(shareTrackBtn(folder, name, on));
       c.append(row);
     });
@@ -113,18 +106,18 @@ async function shareCard(p) {
   (reg.servers || []).forEach(e => (e.required_mods || []).forEach(
     m => { sharedMods[m] = e; }));
 
-  c.append(el('div', 'tiny dim', '<b style="color:var(--fg)">Car mods</b>'));
+  c.append(el('div', 'tiny dim', '<b style="color:var(--fg)">' + tt('Car mods') + '</b>'));
   if (!mods.length) {
-    c.append(el('div', 'empty', 'No car mods installed'));
+    c.append(el('div', 'empty', tt('No car mods')));
   } else {
     mods.forEach(name => {
       const row = el('div', 'chk');
       const on = !!sharedMods[name];
       row.innerHTML = `<span class="name"><b>${esc(name)}</b></span>`
         + `<span class="pill ${on ? 'on' : 'off'}"><i class="dot"></i>`
-        + `${on ? 'shared' : 'not shared'}</span>`;
-      const b = el('button', on ? 'sm danger' : 'sm primary',
-                   on ? 'Stop sharing' : 'Share');
+        + `${esc(on ? tt('shared') : tt('not shared'))}</span>`;
+      const b = el('button', on ? 'sm danger' : 'sm',
+                   on ? tt('Stop sharing') : tt('Share'));
       b.onclick = async () => {
         if (on) {
           const e = sharedMods[name];
@@ -135,14 +128,14 @@ async function shareCard(p) {
           } else {
             await api('registry/save', { ...e, required_mods: keep });
           }
-          toast('No longer shared');
+          toast(tt('No longer shared'));
         } else {
           const r = await api('registry/save', {
             name: `${name} (car mod)`,
             description: `Car mod ${name} shared by this host`,
             required_mods: [name], public: true,
           });
-          toast(r && r.error ? r.error : `${name} is now downloadable`,
+          toast(r && r.error ? r.error : tt('{name} can now be downloaded', { name }),
                 !!(r && r.error));
         }
         contentPage();
@@ -155,13 +148,13 @@ async function shareCard(p) {
 }
 
 async function copyText(text, label) {
-  const t = String(text || '');
-  if (!t) { toast('Nothing to copy', true); return; }
+  const v = String(text || '');
+  if (!v) { toast(t('Nothing to copy'), true); return; }
   try {
-    await navigator.clipboard.writeText(t);
-    toast('Copied ' + (label || t));
+    await navigator.clipboard.writeText(v);
+    toast(t('Copied {what}', { what: label || v }));
   } catch (e) {
-    toast('Could not copy', true);
+    toast(t('Could not copy'), true);
   }
 }
 
@@ -171,7 +164,7 @@ async function copyText(text, label) {
 async function apiLong(path, body, ms) {
   const opt = body ? { method: 'POST', body: JSON.stringify(body) } : {};
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), ms || 30 * 60 * 1000);
+  const timer = setTimeout(() => ctrl.abort(), ms || 30 * 60 * 1000);
   const tok = adminToken();
   const headers = tok ? { 'X-ACECM-Token': tok } : {};
   try {
@@ -184,11 +177,11 @@ async function apiLong(path, body, ms) {
     if (j && j.error && !j.need_confirm) toast(j.error, true);
     return j;
   } catch (e) {
-    const msg = (e && e.name === 'AbortError')
-      ? (path + ' timed out') : String(e && e.message || e);
-    return { error: msg };
+    const late = !!(e && e.name === 'AbortError');
+    const msg = late ? t('{path} timed out', { path }) : String(e && e.message || e);
+    return { error: msg, timeout: late };
   } finally {
-    clearTimeout(t);
+    clearTimeout(timer);
   }
 }
 
@@ -216,7 +209,7 @@ function ask(msg, okLabel) {
     body.textContent = String(msg == null ? '' : msg);
     const row = el('div', 'row ask-row');
     const no = el('button', 'sm', t('Cancel'));
-    const yes = el('button', 'sm primary', okLabel || 'OK');
+    const yes = el('button', 'sm primary', okLabel || t('OK'));
     let done = false;
     const close = (val) => {
       if (done) return;
@@ -244,32 +237,26 @@ function ask(msg, okLabel) {
 // the .acemod install preview: what the package is, what it becomes
 function acemodPrompt(r) {
   const a = r.acemod || {};
-  let msg = `Install ${a.kind === 'track' ? 'track' : 'car'} "${a.name || r.name}" `
-    + 'from this .acemod?\n\n'
-    + `Package ${mb(a.size || 0)} → ${mb(a.out_bytes || 0)} once rebuilt`
-    + ` (${a.file_count || 0} file${a.file_count === 1 ? '' : 's'}`
-    + (a.from_game ? `, ${a.from_game} taken from your game` : '') + ').';
+  const what = { name: a.name || r.name };
+  let msg = (a.kind === 'track' ? t('Install the track "{name}" from this .acemod?', what) : t('Install the car "{name}" from this .acemod?', what))
+    + '\n\n' + t('Package {from} → {to} once rebuilt ({n} files).', { from: mb(a.size || 0), to: mb(a.out_bytes || 0), n: a.file_count || 0 })
+    + (a.from_game ? ' ' + t('{n} are taken from your game.', { n: a.from_game }) : '');
   if (a.same_game_build === false) {
-    msg += '\n\nIt was made with another game build. If a file it needs '
-      + 'from the game changed, the install stops; then ask for the .zip export.';
+    msg += '\n\n' + t('It was made with another game version. If a file it needs changed, the install stops; then ask for the .zip export.');
   }
   if (r.exists) {
-    msg += r.same
-      ? '\n\nIt is already installed (same size) and will be replaced.'
-      : '\n\nAnother copy is installed and will be replaced.';
+    msg += '\n\n' + (r.same ? t('It is already installed (same size) and will be replaced.') : t('Another copy is installed and will be replaced.'));
   }
-  return ask(msg, 'Install');
+  return ask(msg, t('Install'));
 }
 
 function overwritePrompt(r) {
   if (r && r.preview && r.acemod) return acemodPrompt(r);
-  const name = (r && (r.label || r.name)) || 'this';
+  const name = (r && (r.label || r.name)) || t('this');
   if (r && r.same) {
-    return ask('"' + name + '" is already installed and these files '
-      + 'are the same.\n\nOverwrite it anyway?');
+    return ask(t('"{name}" is already installed and these files are the same.\n\nOverwrite it anyway?', { name }), t('Overwrite'));
   }
-  return ask('"' + name + '" is already installed, but these files '
-    + 'are different.\n\nOverwrite the installed copy?');
+  return ask(t('"{name}" is already installed, but these files are different.\n\nOverwrite the installed copy?', { name }), t('Overwrite'));
 }
 
 async function finishIngest(payload) {
@@ -277,7 +264,7 @@ async function finishIngest(payload) {
   if (r && r.need_confirm) {
     if (!await overwritePrompt(r)) {
       if (payload.id) await api('drop', { id: payload.id, cancel: true });
-      toast('Install cancelled');
+      toast(t('Install cancelled'));
       return { ok: false, cancelled: true };
     }
     r = await apiLong('drop', { ...payload, overwrite: true });
@@ -367,8 +354,8 @@ function pollProgress(p) {
     // 100 MB would otherwise divide all of it by one interval and claim
     // 100 GB/s. No rate until there are two samples to compare.
     _progRate = { done, at: now, v: 0 };
-    prog.show(p.phase === 'download' ? 'Downloading content…'
-      : p.phase === 'export' ? 'Exporting…' : 'Installing…');
+    prog.show(p.phase === 'download' ? t('Downloading content…')
+      : p.phase === 'export' ? t('Exporting…') : t('Installing…'));
   }
   if (done > _progRate.done) {
     const inst = (done - _progRate.done) / Math.max(0.001, (now - _progRate.at) / 1000);
@@ -378,14 +365,14 @@ function pollProgress(p) {
   const left = (_progRate.v > 0 && total > done) ? (total - done) / _progRate.v : 0;
   const detail = [
     p.what,
-    total ? `${mb(done)} of ${mb(total)}` : null,
+    total ? t('{done} of {total}', { done: mb(done), total: mb(total) }) : null,
     _progRate.v > 0 ? `${mb(_progRate.v)}/s` : null,
-    left > 2 ? `${Math.ceil(left)}s left` : null,
+    left > 2 ? t('{n} s left', { n: Math.ceil(left) }) : null,
   ].filter(Boolean).join(' · ');
   if (total) prog.set(done / total, detail);
   // no byte count for this phase - move the bar rather than invent a number
-  else prog.busy(p.phase === 'download' ? 'Downloading content…'
-                 : p.phase === 'export' ? 'Exporting…' : 'Installing…',
+  else prog.busy(p.phase === 'download' ? t('Downloading content…')
+                 : p.phase === 'export' ? t('Exporting…') : t('Installing…'),
                  p.what || '');
 }
 
@@ -421,11 +408,11 @@ function putFile(url, file, onProgress) {
     xhr.onload = () => {
       let j;
       try { j = JSON.parse(xhr.responseText); }
-      catch (e) { j = { error: 'upload failed (' + xhr.status + ')' }; }
+      catch (e) { j = { error: t('Upload failed') + ' (' + xhr.status + ')' }; }
       resolve(j);
     };
-    xhr.onerror = () => resolve({ error: 'upload failed - connection lost' });
-    xhr.onabort = () => resolve({ error: 'upload cancelled' });
+    xhr.onerror = () => resolve({ error: t('Upload failed: connection lost') });
+    xhr.onabort = () => resolve({ error: t('Upload cancelled') });
     xhr.send(file);
   });
 }
@@ -436,8 +423,7 @@ async function uploadDropped(files) {
   const total = files.reduce((n, f) => n + (f.size || 0), 0);
   let done = 0;
   const started = Date.now();
-  prog.show('Copying ' + files.length + ' file'
-            + (files.length === 1 ? '' : 's') + '…');
+  prog.show(t('Copying {n} file(s)…', { n: files.length }));
   // the upload's own byte counter beats anything the server can report for
   // this phase, so hold the bar until the files are actually up
   progClaim('local');
@@ -452,9 +438,9 @@ async function uploadDropped(files) {
           const rate = (done + loaded) / secs;
           const left = rate > 0 ? (total - done - loaded) / rate : 0;
           prog.set(total ? (done + loaded) / total : 0,
-            `${f.name} — ${mb(done + loaded)} of ${mb(total)}`
+            t('{name}: {done} of {total}', { name: f.name, done: mb(done + loaded), total: mb(total) })
             + (rate ? ` · ${mb(rate)}/s` : '')
-            + (left > 2 ? ` · ${Math.ceil(left)}s left` : ''));
+            + (left > 2 ? ' · ' + t('{n} s left', { n: Math.ceil(left) }) : ''));
         });
       if (!r.ok) { prog.hide(); return r; }
       done += f.size || 0;
@@ -465,7 +451,7 @@ async function uploadDropped(files) {
     // from now on only the server knows what is happening, which is exactly
     // what the global watcher reports. It also means the bar survives
     // navigating away mid-install.
-    prog.busy('Installing…', 'unpacking and registering the content');
+    prog.busy(t('Installing…'), t('unpacking and registering the content'));
     progRelease('local');
     progKick();                     // hand straight over, no gap
     try {
@@ -527,22 +513,20 @@ function ingestToast(r) {
   if (r && r.cancelled) return;
   if (r && r.need_confirm) return;
   if (!r || r.error) {
-    toast((r && (r.error || r.warning)) || 'Install failed', true);
+    toast((r && (r.error || r.warning)) || t('Install failed'), true);
     return;
   }
   if (r.kind === 'map') {
-    toast('The track editor opens the map');
+    toast(t('The track editor opens the map'));
     return;
   }
   if (r.kind === 'track') {
-    toast(r.warning
-      ? `Installed ${r.display_name || r.folder} — ${r.warning}`
-      : `Installed track ${r.display_name || r.folder}`, !!r.warning);
+    toast(t('Installed {name}', { name: r.display_name || r.folder }) + (r.warning ? ': ' + r.warning : ''), !!r.warning);
     refreshOpenPage();
     return;
   }
   const n = (r.installed || []).length;
-  toast(r.warning || `Installed ${n} file(s) on client and server`, !!r.warning);
+  toast(r.warning || t('Installed {n} file(s) in the game and the server', { n }), !!r.warning);
   refreshOpenPage();
 }
 
@@ -567,8 +551,8 @@ function bindDropAnywhere() {
   veil.dataset.bound = '1';
   let depth = 0;
   const hasFiles = (e) => {
-    const t = e.dataTransfer;
-    return !!(t && [...(t.types || [])].includes('Files'));
+    const dt = e.dataTransfer;
+    return !!(dt && [...(dt.types || [])].includes('Files'));
   };
   document.addEventListener('dragenter', e => {
     if (!hasFiles(e)) return;
@@ -598,17 +582,16 @@ function bindDropAnywhere() {
     veil.classList.remove('on');
     const files = await collectDropped(e.dataTransfer);
     if (files.tooMany || files.length > 40) {
-      toast('Unpacked tracks are too large to drop as a folder — '
-        + 'export a .tar from Content and drop that', true);
+      toast(t('A track folder is too big to drop: export a .tar and drop that'), true);
       return;
     }
-    if (!files.length) { toast('Nothing to install', true); return; }
+    if (!files.length) { toast(t('Nothing to install'), true); return; }
     // on Convert, an archive is an AC1 mod to convert, not an EVO mod to install
     if (_page === 'convert' && files.every(cvIsArchive)) { await cvDropImport(files); return; }
     // AMD's FSR / NVIDIA's DLSS DLLs (or their zip) belong beside evoview,
     // from any page
     if (evoIsUpscalerDrop(files)) { await evoAddDlls(files); return; }
-    toast('Installing ' + files.map(f => f.name).join(', ') + '…');
+    toast(t('Installing {name}…', { name: files.map(f => f.name).join(', ') }));
     const r = await uploadDropped(files);
     ingestToast(r);
     if (r && r.ok && _page === 'content') contentPage();
@@ -616,151 +599,154 @@ function bindDropAnywhere() {
 }
 
 function shareTrackBtn(folder, label, on) {
-  const b = el('button', on ? 'sm danger' : 'sm primary',
-               on ? 'Stop sharing' : 'Share');
+  const b = el('button', on ? 'sm danger' : 'sm',
+               on ? t('Stop sharing') : t('Share'));
   b.onclick = async (ev) => {
     if (ev) ev.stopPropagation();
     const r = await api('share/track', {
       folder, share: !on, label: label || folder,
     });
     if (!(r && r.error)) {
-      toast(on ? 'No longer shared' : (label || folder) + ' is now downloadable');
+      toast(on ? t('No longer shared') : t('{name} can now be downloaded', { name: label || folder }));
     }
     contentPage();
   };
   return b;
 }
 
-function libRow(item, shareUrl, acemod) {
+/* The game's own words for what is wrong with a mod, in the user's language. */
+function issueText(i) {
+  const m = /^(server|client): (.*)$/.exec(i);
+  if (m) return (m[1] === 'server' ? t('Server') : t('Game')) + ': ' + t(m[2]);
+  return t(i);
+}
+
+/* Why a mod in the library does not work, or null. Cars follow the Cars page:
+   one that is only in the game is fine, it just cannot be hosted. */
+function libIssue(item, audit) {
+  if (item.kind === 'car') {
+    const a = audit.get(item.name);
+    if (a) return carIssue({ audit: a });
+    return item.error ? { title: t('Broken'), why: item.error, fix: 'again' } : null;
+  }
+  if (item.ok !== false && !item.error) return null;
+  return { title: t('This track is incomplete'), why: item.error || (item.issues || []).map(issueText).join(' · '), fix: 'again' };
+}
+
+function libRow(item, shareUrl, acemod, audit) {
   const row = el('div', 'chk');
-  const cars = (item.cars || []).map(x => esc(x.label || x.id)).join(', ');
-  const sub = item.kind === 'car'
-    ? ((item.size_mb || 0) + ' MB'
-      + (cars ? ' · ' + cars : '')
-      + (item.client_ok ? '' : ' · not on client')
-      + (item.server_ok ? '' : ' · not on server'))
-    : ((item.size_mb ? item.size_mb + ' MB · ' : '')
-      + esc(item.folder || item.name)
-      + (item.layout ? ' · ' + esc(item.layout) : '')
-      + (item.files ? ' · ' + item.files + ' files' : ''));
-  const ready = item.kind === 'car' ? !!item.ok : !!item.ok;
+  const isCar = item.kind === 'car';
+  const issue = libIssue(item, audit);
+  const cars = (item.cars || []).map(x => x.label || x.id).join(', ');
+  const sub = (isCar
+    ? [(item.size_mb || 0) + ' MB', cars, item.client_ok && !item.server_ok && !issue ? t('only in your game, not on the server') : '']
+    : [item.size_mb ? item.size_mb + ' MB' : '', item.folder || item.name, item.layout || '',
+       item.files ? t('{n} files', { n: item.files }) : '']).filter(Boolean).map(esc).join(' · ');
   row.innerHTML =
     `<span class="name"><b>${esc(item.label || item.name)}</b>`
-    + ` <span class="pill ${item.kind === 'track' ? 'acecm' : 'off'}">`
-    + `${item.kind}</span>`
-    + (item.shared ? ' <span class="pill on">shared</span>' : '')
+    + ` <span class="pill ${isCar ? 'off' : 'acecm'}">${esc(isCar ? t('car') : t('track'))}</span>`
+    + (item.shared ? ` <span class="pill on">${esc(t('shared'))}</span>` : '')
     + `<div class="tiny dim">${sub}`
-    + (item.issues || []).map(i =>
-      `<br><span style="color:var(--gold)">${esc(i)}</span>`).join('')
-    + (item.error
-      ? `<br><span style="color:var(--gold)">${esc(item.error)}</span>` : '')
+    + (issue ? `<br><span style="color:var(--gold)">${esc(issue.title)}. ${esc(issue.why)}</span>` : '')
     + `</div></span>`
-    + `<span class="pill ${ready ? 'on' : 'warn'}"><i class="dot"></i>`
-    + `${ready ? 'ready' : 'incomplete'}</span>`;
+    + (issue ? `<span class="pill warn"><i class="dot"></i>${esc(t('broken'))}</span>` : '');
   const act = el('div', 'lib-act');
   const doExport = async (format) => {
     toast(format === 'acemod'
-      ? 'Packing ' + item.name + ' — a car takes 10-20 s, a track longer…'
-      : 'Exporting — a track pack can take a minute…');
+      ? t('Packing {name}: a car takes 10 to 20 seconds, a track longer…', { name: item.name })
+      : t('Exporting: a track pack can take a minute…'));
     const pending = apiLong('library/export',
                             { kind: item.kind, name: item.name, format });
     progKick();                     // the bar shows the packing steps
     const r = await pending;
     if (r && r.ok) {
-      toast('Saved ' + (r.path || 'to Downloads')
+      toast(t('Saved to {path}', { path: r.path || 'Downloads' })
         + (r.size && r.raw_bytes
           ? ` (${mb(r.raw_bytes)} → ${mb(r.size)}, ${r.secs} s)` : ''));
       copyText(r.path, r.path);
     }
   };
-  const plain = item.kind === 'track' ? '.tar' : '.zip';
-  const exp = el('button', 'sm', acemod ? 'Export' : 'Export ' + plain);
-  exp.title = acemod
-    ? 'Save a compressed .acemod to Downloads: files the game already has '
-      + 'are left out and rebuilt from the installer\'s game (ACECM installs it)'
-    : (item.kind === 'track'
-      ? 'Save the multiplayer .tar (same file Get content downloads)'
-      : 'Save a zip of .kspkg + .json');
-  exp.onclick = (ev) => { ev.stopPropagation(); doExport(acemod ? 'acemod' : 'zip'); };
-  let expPlain = null;
-  if (acemod) {
-    expPlain = el('button', 'sm', plain);
-    expPlain.title = item.kind === 'track'
-      ? 'Export as .tar: the plain multiplayer pack, for people without ACECM'
-      : 'Export as .zip: the plain .kspkg + .json, for people without ACECM';
-    expPlain.onclick = (ev) => { ev.stopPropagation(); doExport('zip'); };
-  }
-  const copy = el('button', 'sm', 'Copy');
-  copy.title = 'Copy the name friends use (folder / mod id)';
-  copy.onclick = async (ev) => {
-    ev.stopPropagation();
-    const r = await api('library/clip?kind=' + encodeURIComponent(item.kind)
-      + '&name=' + encodeURIComponent(item.name));
-    const v = (r && r.variants) || {};
-    // name first — that is what a pack / share entry uses
-    await copyText(v.name || item.name, v.name || item.name);
-  };
-  const pathB = el('button', 'sm', 'Path');
-  pathB.title = 'Copy the install path';
-  pathB.onclick = async (ev) => {
-    ev.stopPropagation();
-    const r = await api('library/clip?kind=' + encodeURIComponent(item.kind)
-      + '&name=' + encodeURIComponent(item.name));
-    await copyText((r && r.path) || item.path, 'path');
-  };
-  const shareB = item.kind === 'track'
-    ? shareTrackBtn(item.folder || item.name, item.label || item.name,
-                    !!item.shared)
-    : null;
-  let link = null;
-  if (item.shared && shareUrl) {
-    link = el('button', 'sm', 'Link');
-    link.title = 'Copy the Get content share URL';
-    link.onclick = (ev) => {
-      ev.stopPropagation();
-      copyText(shareUrl, shareUrl);
-    };
-  }
-  const rm = el('button', 'sm danger', 'Delete');
-  rm.onclick = async (ev) => {
-    ev.stopPropagation();
-    const what = item.kind === 'track'
-      ? `Delete track "${item.label}"?\n\nRemoves the imported files. `
-        + 'Stock tracks are not touched.'
-      : `Delete car "${item.name}" from client and server?`;
-    if (!await ask(what)) return;
+  const clip = () => api('library/clip?kind=' + encodeURIComponent(item.kind)
+    + '&name=' + encodeURIComponent(item.name));
+  const remove = async () => {
+    const what = isCar
+      ? t('Delete car "{name}" from the game and the server?', { name: item.name })
+      : t('Delete track "{name}"?\n\nRemoves the imported files. The game\'s own tracks are not touched.', { name: item.label });
+    if (!await ask(what, t('Delete'))) return;
     const r = await apiLong('library/remove',
                             { kind: item.kind, name: item.name });
-    toast(r && r.ok ? 'Removed ' + item.name : (r.error || 'Delete failed'),
+    toast(r && r.ok ? t('Deleted {name}', { name: item.name }) : (r.error || t('Could not delete it')),
           !(r && r.ok));
     contentPage();
   };
-  act.append(exp);
-  if (expPlain) act.append(expPlain);
-  act.append(copy, pathB);
-  if (shareB) act.append(shareB);
-  if (link) act.append(link);
-  act.append(rm);
+  const plain = item.kind === 'track' ? '.tar' : '.zip';
+  const exp = el('button', 'sm', t('Export'));
+  exp.title = acemod
+    ? t('Save a compressed .acemod to Downloads: what the game already has is left out and rebuilt on install')
+    : (item.kind === 'track'
+      ? t('Save the multiplayer .tar (the same file Get content downloads)')
+      : t('Save a zip of .kspkg + .json'));
+  exp.onclick = (ev) => { ev.stopPropagation(); doExport(acemod ? 'acemod' : 'zip'); };
+  // one or two actions on the row, the rest in the menu
+  if (issue && isCar) {
+    const fix = el('button', 'sm', esc(t({ fix: 'Fix', copy: 'Copy to the game', again: 'Install again' }[issue.fix])));
+    fix.onclick = async () => {
+      if (issue.fix === 'again') { pickInstall(); return; }
+      fix.disabled = true;
+      const r = issue.fix === 'fix' ? await api('mods/fix', { name: item.name })
+        : await apiLong('mods/sync', { direction: 'to_client' });
+      toast(r && r.ok ? (issue.fix === 'fix' ? t('Fixed: {name}', { name: item.name }) : t('Copied to the game'))
+        : ((r && r.error) || t('Could not fix it')), !(r && r.ok));
+      contentPage();
+    };
+    act.append(fix);
+  } else {
+    if (!isCar) act.append(shareTrackBtn(item.folder || item.name, item.label || item.name, !!item.shared));
+    act.append(exp);
+  }
+  const kebab = el('button', 'icon', icon(ICON.more, 17));
+  kebab.title = t('More');
+  kebab.setAttribute('aria-label', t('More'));
+  kebab.setAttribute('aria-haspopup', 'menu');
+  kebab.onclick = (ev) => {
+    ev.stopPropagation();
+    openMenu(kebab, [
+      issue && isCar ? { label: t('Export'), run: () => doExport(acemod ? 'acemod' : 'zip') } : false,
+      acemod ? { label: t('Export as {ext}', { ext: plain }), note: t('without ACECM'), run: () => doExport('zip') } : false,
+      // name first — that is what a pack / share entry uses
+      { label: t('Copy name'), run: async () => {
+        const v = ((await clip()) || {}).variants || {};
+        await copyText(v.name || item.name, v.name || item.name);
+      } },
+      { label: t('Copy install path'), run: async () => {
+        const r = await clip();
+        await copyText((r && r.path) || item.path, t('path'));
+      } },
+      item.shared && shareUrl ? { label: t('Copy share link'), run: () => copyText(shareUrl, shareUrl) } : false,
+      null,
+      { label: t('Delete…'), danger: true, run: remove },
+    ].filter(x => x !== false), { right: true });
+  };
+  act.append(kebab);
   row.append(act);
   return row;
 }
 
-async function libraryCard(p) {
+let libTab = 'all';
+async function libraryCard(p, au) {
   const lib = await api('library');
+  const audit = new Map(((au && au.mods) || []).map(m => [m.name, m]));
   const c = el('div', 'card');
   const cars = lib.cars || [];
   const tracks = lib.tracks || [];
-  c.innerHTML = `<h2>Installed mods · ${lib.total ?? (cars.length + tracks.length)}</h2>`
-    + '<div class="tiny dim" style="margin-bottom:10px">Drag an '
-    + '<code>.acemod</code>, a car zip (<code>.kspkg</code> + <code>.json</code>) '
-    + 'or a track pack (<code>.tar</code> — the same file multiplayer Get '
-    + 'content uses) onto <b>any</b> page. Export writes a compressed '
-    + '<code>.acemod</code> to Downloads: files the game already has are '
-    + 'rebuilt from the installer\'s game, so a converted car is about 10x '
-    + 'smaller. The <code>.zip</code> / <code>.tar</code> button beside it '
-    + 'saves the plain files, for people without ACECM.</div>';
+  const all = cars.concat(tracks);
+  const bad = all.filter(x => libIssue(x, audit));
+  c.innerHTML = `<h2>${esc(t('Installed mods'))} · ${lib.total ?? all.length}</h2>`
+    + '<div class="tiny dim" style="margin-bottom:10px">'
+    + t('Drag a car or track file onto the window to install it. <b>Export</b> saves a small <code>.acemod</code> to Downloads; the menu also saves the plain files for people without ACECM.')
+    + '</div>';
   const tools = el('div', 'row wrap lib-tabs');
-  const pick = el('button', 'primary', 'Install from file');
+  const pick = el('button', 'primary', t('Install from file'));
   const inp = el('input');
   inp.type = 'file';
   inp.multiple = true;
@@ -770,54 +756,48 @@ async function libraryCard(p) {
   inp.onchange = async () => {
     const files = [...(inp.files || [])];
     if (!files.length) return;
-    toast('Installing ' + files.map(f => f.name).join(', ') + '…');
+    toast(t('Installing {name}…', { name: files.map(f => f.name).join(', ') }));
     const r = await uploadDropped(files);
     ingestToast(r);
     contentPage();
   };
-  let filter = 'all';
-  const tabAll = el('button', 'sm primary', `All <span class="n">${cars.length + tracks.length}</span>`);
-  const tabCars = el('button', 'sm', `Cars <span class="n">${cars.length}</span>`);
-  const tabTr = el('button', 'sm', `Tracks <span class="n">${tracks.length}</span>`);
+  const views = [['all', t('All'), all], ['car', t('Cars'), cars], ['track', t('Tracks'), tracks],
+    ...(bad.length ? [['broken', t('Broken'), bad]] : [])];
+  if (!views.some(v => v[0] === libTab)) libTab = 'all';
   const list = el('div');
-  const setTab = (name) => {
-    filter = name;
-    tabAll.className = name === 'all' ? 'sm primary' : 'sm';
-    tabCars.className = name === 'car' ? 'sm primary' : 'sm';
-    tabTr.className = name === 'track' ? 'sm primary' : 'sm';
-    list.innerHTML = '';
-    const rows = name === 'car' ? cars
-      : name === 'track' ? tracks
-      : cars.concat(tracks);
-    if (!rows.length) {
-      list.append(el('div', 'empty',
-        name === 'track' ? 'No imported tracks'
-        : name === 'car' ? 'No car mods' : 'Nothing installed yet — drop a pack'));
-      return;
-    }
-    rows.forEach(it => list.append(libRow(it, lib.share_url, !!lib.acemod)));
-  };
-  tabAll.onclick = () => setTab('all');
-  tabCars.onclick = () => setTab('car');
-  tabTr.onclick = () => setTab('track');
   const tabs = el('div', 'seg');
-  tabs.append(tabAll, tabCars, tabTr);
+  const buttons = views.map(([id, label, rows]) => {
+    const b = el('button', 'sm', `${esc(label)} <span class="n">${rows.length}</span>`);
+    b.onclick = () => setTab(id);
+    tabs.append(b);
+    return [id, b, rows];
+  });
+  const setTab = (name) => {
+    libTab = name;
+    list.innerHTML = '';
+    for (const [id, b, rows] of buttons) {
+      b.className = id === name ? 'sm primary' : 'sm';
+      if (id !== name) continue;
+      if (!rows.length) {
+        list.append(el('div', 'empty', esc(name === 'track' ? t('No imported tracks')
+          : name === 'car' ? t('No car mods') : t('Nothing installed yet: drop a mod file'))));
+      } else rows.forEach(it => list.append(libRow(it, lib.share_url, !!lib.acemod, audit)));
+    }
+  };
   tools.append(pick, inp, tabs);
   c.append(tools, list);
   p.append(c);
-  setTab('all');
+  setTab(libTab);
 }
 
 async function contentPage() {
   const p = $('#page');
   p.innerHTML = '';
 
-  // Fetching from a host goes FIRST. It was third, which is fine in the DOM
-  // and useless on screen: the installed-mods card above it is 42 rows tall,
-  // so anything after it is off the bottom of the page.
+  // the library first (install, export, delete), then what comes from and
+  // goes to other people
+  await libraryCard(p, await api('mods/audit'));
   p.append(fetchHostCard());
-  // Then the library: install, export, delete, copy. Host/share stay below.
-  await libraryCard(p);
   await shareCard(p);
   // --- custom track deploy -------------------------------------------------
   const td = await api('trackdeploy');
@@ -829,41 +809,35 @@ async function contentPage() {
      not be hosted from the UI at all - while the server refused to start,
      telling you to "deploy it from Content". */
   const ic = el('div', 'card');
-  const imported = (td.imported || []).filter(t => t.ok);
-  ic.innerHTML = `<h2>Host a custom track &middot; ${imported.length}</h2>`
-    + '<div class="tiny dim" style="margin-bottom:10px">Tracks you already '
-    + 'imported (EvoForge or Get content). Deploy writes the logic into the '
-    + 'server archive under the track\'s own name — stock tracks stay '
-    + 'untouched — and shares it so friends can download it.</div>'
+  const imported = (td.imported || []).filter(x => x.ok);
+  ic.innerHTML = `<h2>${esc(t('Put a track on the server'))} &middot; ${imported.length}</h2>`
+    + '<div class="tiny dim" style="margin-bottom:10px">' + t('Tracks you imported (EvoForge or Get content). Installing one adds it to the server under its own name, without touching the game’s tracks, and shares it for download.') + '</div>'
     + `<div class="row wrap" style="margin-bottom:10px">`
     + `<span class="pill ${td.server_running ? 'bad' : 'on'}"><i class="dot"></i>`
-    + `server ${td.server_running ? 'RUNNING — stop it first' : 'stopped'}</span>`
+    + `${esc(td.server_running ? t('server running: stop it first') : t('server stopped'))}</span>`
     + `<span class="pill ${td.backup ? 'on' : 'off'}"><i class="dot"></i>`
-    + `${td.backup ? 'backup ready' : 'no backup yet'}</span></div>`;
+    + `${esc(td.backup ? t('backup ready') : t('no backup yet'))}</span></div>`;
   if (!imported.length) {
     ic.append(el('div', 'empty',
-      'No imported tracks in Saved Games\\ACE\\mods'));
+      t('No imported tracks in Saved Games\\ACE\\mods')));
   } else {
-    imported.forEach(t => {
+    imported.forEach(x => {
       const row = el('div', 'chk');
-      row.innerHTML = `<span class="name"><b>${esc(t.display_name)}</b>`
-        + `<div class="tiny dim">${esc(t.folder)} · layout `
-        + `${esc(t.layout || '?')} · ${t.files} file(s)</div></span>`;
-      const go = el('button', 'sm primary', 'Deploy to server');
+      row.innerHTML = `<span class="name"><b>${esc(x.display_name)}</b>`
+        + `<div class="tiny dim">${esc(x.folder)} · ${esc(x.layout || '?')} · ${esc(t('{n} files', { n: x.files }))}</div></span>`;
+      const go = el('button', 'sm', t('Install on the server'));
       go.disabled = td.server_running;
       go.title = td.server_running
-        ? 'Stop the server first — it holds content.kspkg open'
-        : 'Install at its own paths and publish it for download';
+        ? t('Stop the server first: it keeps content.kspkg open')
+        : t('Install at its own paths and publish it for download');
       go.onclick = async () => {
-        if (!await ask(`Deploy "${t.display_name}" to the server?\n\n`
-            + 'It is installed under its own name, so no stock track is '
-            + 'overwritten, and it is published so players can download it.'))
+        if (!await ask(t('Install "{name}" on the server?\n\nIt goes in under its own name, so no game track is overwritten, and players can download it.', { name: x.display_name }), t('Install')))
           return;
-        toast('Deploying — this rewrites a 300 MB archive, please wait…');
+        toast(t('Installing: this rewrites a 300 MB file, please wait…'));
         const r = await apiLong('trackdeploy/deploy',
-                                { path: t.path, native: 1 });
-        toast(r.ok ? `Deployed as "${r.display_name}" — ${r.modes} game modes`
-                   : (r.error || 'Deploy failed'), !r.ok);
+                                { path: x.path, native: 1 });
+        toast(r.ok ? t('Installed as "{name}": {n} game modes', { name: r.display_name, n: r.modes })
+                   : (r.error || t('Install failed')), !r.ok);
         contentPage();
       };
       row.append(go);
@@ -872,76 +846,69 @@ async function contentPage() {
   }
   const rrow = el('div', 'row');
   rrow.style.marginTop = '10px';
-  const rest = el('button', 'sm danger', 'Undo last deploy');
+  const rest = el('button', 'sm danger', t('Undo last install'));
   rest.disabled = !td.backup;
-  rest.title = 'Put the server archive back the way it was before the last deploy';
+  rest.title = t('Put the server content back the way it was before the last install');
   rest.onclick = async () => {
-    if (!await ask('Restore the server archive from the backup taken before deploy?'))
+    if (!await ask(t('Restore the server content from the backup made before installing?'), t('Restore')))
       return;
     const r = await apiLong('trackdeploy/restore', {});
-    toast(r.ok ? 'Archive restored' : (r.error || 'Restore failed'), !r.ok);
+    toast(r.ok ? t('Server content restored') : (r.error || t('Could not restore it')), !r.ok);
     contentPage();
   };
   rrow.append(rest);
-  const redec = el('button', 'sm', 'Redeclare wiped tracks');
-  redec.title = 'A Kunos content update replaces content.kspkg wholesale, '
-    + 'which erases tracks.table rows for every custom track even though the '
-    + "track's own files survive. This re-registers whatever got wiped, "
-    + 'with no other tool needed.';
+  const redec = el('button', 'sm', t('Register tracks again (server)'));
+  redec.title = t('A game update replaces content.kspkg and forgets your tracks (tracks.table), though their files stay. This registers them again.');
   redec.onclick = async () => {
-    toast('Checking for tracks wiped by the last update…');
+    toast(t('Looking for tracks the last update forgot…'));
     const dry = await api('trackdeploy/redeclare', { dry_run: 1 });
     if (!dry.ok && !dry.candidates) {
-      toast(dry.error || 'Could not check tracks.table', true);
+      toast(dry.error || t('Could not check the track list'), true);
       return;
     }
     const n = (dry.candidates || []).length;
     if (n === 0) {
-      toast('Nothing to redeclare — every loose track is already registered');
+      toast(t('Nothing to do: every track is already registered'));
       return;
     }
     const names = dry.candidates.map(c => c.display_name).join(', ');
-    if (!await ask(`${n} track(s) missing from tracks.table:\n\n${names}\n\n`
-        + 'Re-register them now? This rewrites a 300 MB archive.'))
+    if (!await ask(t('{n} track(s) are missing from the track list:\n\n{names}\n\nRegister them now? This rewrites a 300 MB file.', { n, names }), t('Register')))
       return;
-    toast('Redeclaring — please wait…');
+    toast(t('Registering, please wait…'));
     const r = await apiLong('trackdeploy/redeclare', {});
     if (r.error) { toast(r.error, true); contentPage(); return; }
     const okN = (r.redeclared || []).length;
     const failN = (r.failed || []).length;
     toast(failN === 0
-      ? `Redeclared ${okN} track(s)`
-      : `Redeclared ${okN}, ${failN} failed — see log`, failN > 0);
+      ? t('{n} track(s) registered', { n: okN })
+      : t('{n} registered, {bad} failed: see the log', { n: okN, bad: failN }), failN > 0);
     contentPage();
   };
   rrow.append(redec);
-  const redecC = el('button', 'sm', 'Redeclare on client too');
-  redecC.title = 'The client keeps its own separate content.kspkg with its '
-    + "own tracks.table - fixing the server's copy does not fix single-"
-    + 'player Practice/Custom Session, which reads this one instead.';
+  const redecC = el('button', 'sm', t('Register tracks again (game)'));
+  redecC.title = t('The game has its own track list: single player reads it, not the server one.');
   redecC.onclick = async () => {
-    toast('Checking the client archive for tracks wiped by the last update…');
+    toast(t('Looking for tracks the last update forgot…'));
     const dry = await api('trackdeploy/redeclare_client', { dry_run: 1 });
     if (!dry.ok && !dry.candidates) {
-      toast(dry.error || 'Could not check the client tracks.table', true);
+      toast(dry.error || t('Could not check the track list'), true);
       return;
     }
     const n = (dry.candidates || []).length;
     if (n === 0) {
-      toast('Nothing to redeclare — every loose track is already registered on the client');
+      toast(t('Nothing to do: every track is already registered'));
       return;
     }
-    if (!await ask(`${n} track(s) missing from the client's tracks.table:\n\n`
-        + `${dry.candidates.join(', ')}\n\nRe-register them now?`))
+    if (!await ask(t('{n} track(s) are missing from the game’s track list:\n\n{names}\n\nRegister them now?', { n, names: dry.candidates.join(', ') }), t('Register')))
       return;
-    toast('Redeclaring on the client — please wait…');
+    toast(t('Registering, please wait…'));
     const r = await apiLong('trackdeploy/redeclare_client', {});
     if (r.error) { toast(r.error, true); return; }
     const okN = (r.redeclared || []).length;
     const failN = (r.failed || []).length;
     toast(failN === 0
-      ? `Redeclared ${okN} track(s) on the client`
-      : `Redeclared ${okN}, ${failN} failed — see log`, failN > 0);
+      ? t('{n} track(s) registered', { n: okN })
+      : t('{n} registered, {bad} failed: see the log', { n: okN, bad: failN }), failN > 0);
   };
   rrow.append(redecC);
   ic.append(rrow);
@@ -952,40 +919,38 @@ async function contentPage() {
   // and the symptom (car missing from the list) does not point at the cause.
   const au = await api('mods/audit');
   const ac = el('div', 'card');
-  ac.innerHTML = `<h2>Server vs client &middot; `
-    + `${au.problems ? au.problems + ' problem(s)' : 'all matched'}</h2>`
+  ac.innerHTML = `<h2>${esc(t('Game and server'))} &middot; `
+    + `${esc(au.problems ? t('{n} difference(s)', { n: au.problems }) : t('they match'))}</h2>`
     + `<div class="tiny dim" style="margin-bottom:10px">`
-    + `server <code>${esc(au.server_dir || '')}</code><br>`
-    + `client <code>${esc(au.client_dir || '')}</code><br>`
-    + `A join needs the same <code>.kspkg</code> + <code>.json</code> on both `
-    + `sides. Sync copies the pair; it will not overwrite a different-sized `
-    + `file unless you force it. Stop the dedicated server first if a `
-    + `.kspkg is locked.</div>`;
+    + `${esc(t('Server'))} <code>${esc(au.server_dir || '')}</code><br>`
+    + `${esc(t('Game'))} <code>${esc(au.client_dir || '')}</code><br>`
+    + t('To join, both need the same <code>.kspkg</code> + <code>.json</code>. Copying does not overwrite a file of a different size. Stop the dedicated server first if a file is locked.')
+    + `</div>`;
   const syncRow = el('div', 'row wrap');
   syncRow.style.marginBottom = '10px';
-  const sSrv = el('button', 'primary', 'Sync to server');
-  sSrv.title = 'Copy client mods onto the dedicated server';
+  const sSrv = el('button', 'sm', t('Copy to the server'));
+  sSrv.title = t('Copy your game’s mods to the dedicated server');
   sSrv.onclick = async () => {
     const r = await apiLong('mods/sync', { direction: 'to_server' });
     toast(r.ok
-      ? `Copied ${(r.copied || []).length} file(s), ${r.problems_after} problem(s) left`
-      : (r.error || (r.errors || []).join('; ') || 'Sync failed'), !r.ok);
+      ? t('Copied {n} file(s), {left} difference(s) left', { n: (r.copied || []).length, left: r.problems_after })
+      : (r.error || (r.errors || []).join('; ') || t('Could not copy')), !r.ok);
     contentPage();
   };
-  const sCli = el('button', null, 'Sync to client');
+  const sCli = el('button', 'sm', t('Copy to the game'));
   sCli.onclick = async () => {
     const r = await apiLong('mods/sync', { direction: 'to_client' });
     toast(r.ok
-      ? `Copied ${(r.copied || []).length} file(s), ${r.problems_after} problem(s) left`
-      : (r.error || (r.errors || []).join('; ') || 'Sync failed'), !r.ok);
+      ? t('Copied {n} file(s), {left} difference(s) left', { n: (r.copied || []).length, left: r.problems_after })
+      : (r.error || (r.errors || []).join('; ') || t('Could not copy')), !r.ok);
     contentPage();
   };
-  const sBoth = el('button', null, 'Fill gaps both ways');
+  const sBoth = el('button', 'sm', t('Fill the gaps on both'));
   sBoth.onclick = async () => {
     const r = await apiLong('mods/sync', { direction: 'both' });
     toast(r.ok
-      ? `Copied ${(r.copied || []).length} file(s), ${r.problems_after} problem(s) left`
-      : (r.error || (r.errors || []).join('; ') || 'Sync failed'), !r.ok);
+      ? t('Copied {n} file(s), {left} difference(s) left', { n: (r.copied || []).length, left: r.problems_after })
+      : (r.error || (r.errors || []).join('; ') || t('Could not copy')), !r.ok);
     contentPage();
   };
   syncRow.append(sSrv, sCli, sBoth);
@@ -994,37 +959,34 @@ async function contentPage() {
     const row = el('div', 'chk');
     row.innerHTML = `<span class="name"><b>${esc(m.name)}</b>`
       + `<div class="tiny dim">${m.size_mb} MB`
-      + (m.issues || []).map(i => `<br><span style="color:var(--gold)">${esc(i)}</span>`).join('')
+      + (m.issues || []).map(i => `<br><span style="color:var(--gold)">${esc(issueText(i))}</span>`).join('')
       + `</div></span>`
-      + `<span class="pill ${m.server_ok ? 'on' : 'off'}"><i class="dot"></i>server</span>`
-      + `<span class="pill ${m.client_ok ? 'on' : 'off'}"><i class="dot"></i>client</span>`;
+      + `<span class="pill ${m.server_ok ? 'on' : 'off'}"><i class="dot"></i>${esc(t('server'))}</span>`
+      + `<span class="pill ${m.client_ok ? 'on' : 'off'}"><i class="dot"></i>${esc(t('game'))}</span>`;
     if (m.fix) {
-      const fx = el('button', 'sm primary', 'Fix');
-      fx.title = m.fix.what;
+      const fx = el('button', 'sm', t('Fix'));
+      fx.title = t(m.fix.what);
       fx.onclick = async () => {
         const r = await api('mods/fix', { name: m.name });
-        toast(r.ok ? r.what : (r.error || 'Fix failed'), !r.ok);
+        toast(r.ok ? t(r.what || 'Fixed') : (r.error || t('Could not fix it')), !r.ok);
         contentPage();
       };
       row.append(fx);
     }
     ac.append(row);
   });
-  if (!(au.mods || []).length) ac.append(el('div', 'empty', 'No mods on either side'));
+  if (!(au.mods || []).length) ac.append(el('div', 'empty', t('No mods on either side')));
   p.append(ac);
 
   // --- install from a path (folders cannot be uploaded) --------------------
   const inst = el('div', 'card');
-  inst.innerHTML = '<h2>Install from a folder or file path</h2>'
-    + '<div class="tiny dim" style="margin-bottom:10px">If a drop will not '
-    + 'work, paste a path: an <code>.acemod</code> (car or track). Cars: a '
-    + 'folder or zip with <code>.kspkg</code> + <code>.json</code>. Tracks: a '
-    + 'multiplayer <code>.tar</code> or an unpacked track folder.</div>';
+  inst.innerHTML = '<h2>' + t('Install from a folder or file path') + '</h2>'
+    + '<div class="tiny dim" style="margin-bottom:10px">' + t('If dragging does not work, paste a path: an <code>.acemod</code>; for cars, a folder or zip with <code>.kspkg</code> + <code>.json</code>; for tracks, a <code>.tar</code> or a track folder.') + '</div>';
   const rowi = el('div', 'row');
   const inp = el('input');
-  inp.placeholder = 'C:\\path\\to\\mod.acemod   or   mod.zip   or   track.tar   or   folder';
+  inp.placeholder = t('C:\\path\\to\\mod.acemod, mod.zip, track.tar or a folder');
   inp.dataset.keep = '1';   // survives the page rebuilding under you
-  const goPath = el('button', 'primary', 'Install');
+  const goPath = el('button', 'sm', t('Install'));
   rowi.append(inp, goPath);
   inst.append(rowi);
   goPath.onclick = async () => {
@@ -1037,55 +999,47 @@ async function contentPage() {
   // --- AI lines ------------------------------------------------------------
   const sp = await api('splines');
   const sc = el('div', 'card');
-  sc.innerHTML = `<h2>AI lines &middot; `
-    + `${sp.ready_folders ?? 0}/${sp.folders ?? 0} tracks ready</h2>`
-    + '<div class="tiny dim" style="margin-bottom:10px">The dedicated server '
-    + 'does not ship racing-line files. Stock layouts are inside the game '
-    + 'archive; custom tracks (Barber, Highlands) keep theirs in the import '
-    + 'folder. Ship copies both next to the server so the AI lines '
-    + 'are there on every hosted track.</div>'
+  sc.innerHTML = `<h2>${esc(t('AI lines'))} &middot; `
+    + `${esc(t('{n}/{total} tracks ready', { n: sp.ready_folders ?? 0, total: sp.folders ?? 0 }))}</h2>`
+    + '<div class="tiny dim" style="margin-bottom:10px">' + t('The dedicated server comes without racing lines. This copies them from the game and from your imported tracks, so AI cars work on every track you host.') + '</div>'
     + `<div class="row wrap" style="margin-bottom:10px">`
     + `<span class="pill ${sp.server ? 'on' : 'off'}"><i class="dot"></i>`
-    + `${sp.server || 0} on server</span>`
-    + `<span class="pill"><i class="dot"></i>${sp.imported || 0} in imports</span>`
-    + `<span class="pill"><i class="dot"></i>${sp.archive || 0} in game archive</span>`
+    + `${esc(t('{n} on the server', { n: sp.server || 0 }))}</span>`
+    + `<span class="pill"><i class="dot"></i>${esc(t('{n} in imports', { n: sp.imported || 0 }))}</span>`
+    + `<span class="pill"><i class="dot"></i>${esc(t('{n} in the game files', { n: sp.archive || 0 }))}</span>`
     + `<span class="pill ${sp.missing ? 'warn' : 'on'}"><i class="dot"></i>`
-    + `${sp.missing || 0} not copied yet</span></div>`;
-  const shipAll = el('button', 'primary',
-    sp.missing ? `Copy ${sp.missing} missing line(s) to server` : 'Re-copy AI lines');
+    + `${esc(t('{n} not copied yet', { n: sp.missing || 0 }))}</span></div>`;
+  const shipAll = el('button', 'sm',
+    sp.missing ? t('Copy {n} missing line(s) to the server', { n: sp.missing }) : t('Copy AI lines again'));
   shipAll.onclick = async () => {
-    toast('Copying AI lines — first run reads the game archive…');
+    toast(t('Copying AI lines: the first time reads the game files…'));
     const r = await apiLong('splines/ship', { all: 1 });
     toast(r.ok
-      ? `Copied ${r.copied_n || 0}, ${r.skipped_n || 0} already there`
-      : (r.error || (r.errors || []).join('; ') || 'Ship failed'), !r.ok);
+      ? t('Copied {n}, {there} already there', { n: r.copied_n || 0, there: r.skipped_n || 0 })
+      : (r.error || (r.errors || []).join('; ') || t('Could not copy')), !r.ok);
     contentPage();
   };
   sc.append(shipAll);
   if ((sp.missing_imports || []).length) {
     sc.append(el('div', 'tiny dim',
-      'Imports still missing on the server: '
-      + sp.missing_imports.map(esc).join(', ')));
+      esc(t('Imported tracks still missing on the server: {what}', { what: sp.missing_imports.join(', ') }))));
   }
   p.append(sc);
 
   // --- tracks --------------------------------------------------------------
-  const t = await api('tracks/installed');
+  const inst2 = await api('tracks/installed');
   const tc = el('div', 'card');
-  tc.innerHTML = '<h2>Installed tracks</h2>'
-    + '<div class="tiny dim" style="margin-bottom:10px">AI needs both spline '
-    + 'files per layout. The server package ships neither — they must be loose '
-    + 'on disk, because content added to a .kspkg is invisible to the engine '
-    + '(it resolves paths by hash against the archive index).</div>';
-  (t.tracks || []).forEach(tr => {
+  tc.innerHTML = '<h2>' + t('Tracks on the server') + '</h2>'
+    + '<div class="tiny dim" style="margin-bottom:10px">' + t('AI cars need both line files for each layout, loose on disk: the server cannot see them inside a .kspkg.') + '</div>';
+  (inst2.tracks || []).forEach(tr => {
     tr.layouts.forEach(l => {
       tc.append(el('div', 'chk',
         `<span class="name">${esc(tr.track)} <span class="dim">/ ${esc(l.layout)}</span></span>`
         + `<span class="pill ${l.ai_ready ? 'on' : 'warn'}"><i class="dot"></i>`
-        + `${l.ai_ready ? 'AI ready' : (l.ideal_line ? 'no pitlane spline' : 'no ideal line')}</span>`));
+        + `${esc(l.ai_ready ? t('AI ready') : (l.ideal_line ? t('no pit lane line') : t('no ideal line')))}</span>`));
     });
   });
-  if (!(t.tracks || []).length) tc.append(el('div', 'empty', 'No tracks found'));
+  if (!(inst2.tracks || []).length) tc.append(el('div', 'empty', t('No tracks found')));
   p.append(tc);
 
 }

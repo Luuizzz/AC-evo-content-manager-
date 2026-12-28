@@ -1,6 +1,6 @@
 /* ACECM: what single pages need beyond the shared components. */
 
-/* Drive: car and track on the left, the session on the right */
+/* evoview's Drive: car and track on the left, the session on the right */
 .drive{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:32px;height:var(--drive-h,calc(100vh - 155px));min-height:380px}
 .drive .card{margin:0}
 .drive-left{display:grid;grid-template-rows:minmax(0,1.5fr) minmax(0,1fr);gap:20px;min-width:0;min-height:0}
@@ -8,7 +8,6 @@
 .drive-col > h2{margin-bottom:8px;color:var(--dim);font-size:13px;font-weight:500}
 .drive-go{overflow:auto;padding:0 2px 2px 32px;margin-right:-2px;border-left:1px solid var(--line)}
 .drive-go .pane{display:flex;flex-direction:column}
-.drive-via{margin-bottom:16px}
 .drive-pick{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;cursor:pointer}
 .drive-pick img{flex:1 1 0;min-height:60px;width:100%;object-fit:cover;object-position:center 58%;border-radius:var(--r);background:var(--well)}
 .drive-pick .dp-bar{display:flex;align-items:center;gap:10px;padding:9px 0 0}
@@ -19,22 +18,11 @@
 .drive-pick.empty-pick{flex:1 1 auto;justify-content:center;padding:18px;border-radius:var(--r);background:var(--well)}
 .drive-pick.empty-pick .dp-bar{flex-direction:column;gap:6px;padding:0;text-align:center}
 .drive-pick.empty-pick .grow{flex:none}
-.onl-foot .drive-pick.empty-pick{padding:0;background:none}
-.onl-foot .drive-pick.empty-pick .dp-bar{align-items:flex-start}
 .drive-pick.row-pick{flex-direction:row;align-items:center;gap:12px;cursor:default}
 .drive-pick.row-pick img{flex:none;width:88px;height:50px;min-height:0}
-.car-specs{display:grid;grid-template-columns:repeat(8,minmax(0,auto));justify-content:space-between;gap:8px 14px;margin-top:10px}
-.car-specs:empty{display:none}
-.car-specs .spec{display:flex;flex-direction:column;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
-.car-specs .spec b{color:var(--dim);font-weight:400;font-size:12px}
-@media (max-width:1240px){.car-specs{grid-template-columns:repeat(4,minmax(0,1fr))}}
-.livery-row{display:flex;align-items:center;gap:10px;color:var(--dim);font-size:12px}
-.livery-row select{flex:0 1 200px}
-.livery-head{color:var(--dim);font-size:12px}
 .drive-go .go-btn,.go-btn{min-height:42px;font-size:15px}
 .drive-go .go-btn{width:100%;margin-top:6px}
 .drive-go > .go-btn{position:sticky;bottom:0;z-index:1;flex:none;box-shadow:0 0 0 8px var(--bg)}
-.drive-status{margin-top:12px}
 .sess-grid,.assists-grid,.drive-fields,.evo-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 .sess-grid > .drive-fields,.drive-fields .span2,.sess-grid > label.f:nth-child(3){grid-column:1 / -1}
 .assists-note{margin-bottom:12px}
@@ -46,18 +34,95 @@
   .drive-go{padding:20px 0 0;border-left:0;border-top:1px solid var(--line)}
   .drive-pick img{flex:none;aspect-ratio:16/8}
 }
+/* Drive (.dnow): what you drive and what was saved on the left, the session on the right */
+.dnow{display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:28px;height:var(--drive-h,calc(100vh - 105px));min-height:380px}
+.dnow .drive-left{display:flex;flex-direction:column;gap:18px;min-width:0;min-height:0}
+.drive-tiles{flex:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.dnow .drive-col{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0}
+.dnow .drive-col > h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.drive-tiles .drive-pick{flex:none;border-radius:var(--r)}
+.drive-tiles .drive-pick img,.drive-tiles .drive-pick .dp-none{flex:none;height:clamp(104px,19vh,230px)}
+.drive-pick .dp-none{display:flex;align-items:center;justify-content:center;border-radius:var(--r);background:var(--well);color:#4a4a4a}
+.dnow .drive-pick .dp-bar{align-items:flex-start}
+.drive-tiles .drive-pick b,.drive-tiles .drive-pick .dp-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drive-tiles .drive-pick .dp-sub{min-height:18px;font-variant-numeric:tabular-nums}
+.drive-tiles .drive-pick .dp-kebab{line-height:20px}
+.drive-tiles .drive-pick:hover img{filter:brightness(1.08)}
+.dp-ctl{display:flex;gap:8px;height:26px;margin-top:8px}
+.dp-sel{flex:0 1 160px;min-width:0}
+.dp-sel select{min-height:26px;padding:2px 26px 2px 8px;font-size:12px}
+.dp-sel button{margin-left:-10px}
+.dp-lock{position:absolute;top:8px;right:8px;background:rgba(16,16,16,.72);color:var(--dim)}
+.dp-lock:hover{background:var(--panel3);color:var(--fg)}
+.dp-lock.on{background:var(--fg);color:#161616}
+.luck{flex:none;display:flex;align-items:center;gap:6px;min-width:0}
+.luck button:last-child{min-width:0;font-weight:400}
+.luck button:last-child span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* The session, with the button always in sight */
+.dnow .drive-go{overflow:hidden;margin:0;padding:0 0 0 28px}
+.go-body{flex:0 1 auto;min-height:0;overflow:auto;margin:0 -8px;padding:0 8px}
+.go-foot{flex:none;display:flex;flex-direction:column;padding-top:8px}
+.panetabs.seg{flex:none}
+.dnow .go-btn{position:relative;margin:0}
+.dnow .go-btn[data-key]:not(:disabled)::after{content:attr(data-key);position:absolute;right:14px;font-size:12px;font-weight:400;opacity:.8}
+.drive-status{min-height:18px;margin-top:10px}
+.go-foot .jobsteps{max-height:34vh;overflow:auto;margin-top:12px}
+.dnow .sess-grid > .drive-fields{display:contents}
+.dnow .sess-grid > label.f,.dnow .drive-fields .span2{grid-column:auto}
+
+/* Combinations and what was launched */
+.runs{flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;border-top:1px solid var(--line)}
+.runs-col{display:flex;flex-direction:column;min-width:0;min-height:0}
+.runs-head{flex:none;display:flex;align-items:center;gap:8px;height:42px}
+.runs-head h2{margin:0;font:600 13px/1 var(--ui)}
+.runs-head .tiny{color:var(--dim2);cursor:help}
+.runs-head button.icon{width:26px}
+.runs-list{flex:1;min-height:0;overflow:auto;margin:0 -8px;scrollbar-gutter:stable}
+.run{position:relative;display:flex;align-items:center;height:46px;border-radius:var(--r);padding-right:4px}
+.run:hover{background:rgba(255,255,255,.04)}
+.run.on{background:var(--panel2)}
+.run-b{flex:1;justify-content:flex-start;gap:12px;min-width:0;height:100%;padding:0 6px 0 8px;background:none;font-weight:400;text-align:left}
+.run-b:hover{background:none}
+.run-b:active:not(:disabled){transform:none}
+.run-b:focus-visible{outline-offset:-2px}
+.run .th,.pal-r .th{position:relative;flex:none;width:54px;height:30px;border-radius:4px;overflow:hidden;background:var(--well);display:flex;align-items:center;justify-content:center;color:#4a4a4a}
+.run .th img,.pal-r .th img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.run.lost .th{color:var(--gold)}
+.run.lost .nm{color:var(--dim)}
+.run .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.run .nm > span:first-child,.run .sb{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.run .nm{display:flex;font-weight:500}
+.run .wh{flex:none;margin-left:auto;padding:0 6px 0 12px;font-weight:400;color:var(--dim2);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.runs-col{container:runs / inline-size}
+@container runs (max-width:300px){.run .ck{display:none}}
+.run:hover .wh,.run:focus-within .wh{display:none}
+.run .sb{color:var(--dim);font-size:12px}
+.run .flag{flex:none;margin-left:8px;color:var(--gold);font-size:12px;font-weight:400}
+.run .icon{width:28px;min-height:28px}
+.run .icon:hover{background:var(--panel3)}
+.run-go,.run-more{display:none}
+.run:hover .run-go,.run:hover .run-more,.run:focus-within .run-go,.run:focus-within .run-more,.run-more[aria-expanded=true],.run.on .run-more{display:inline-flex}
+.run.naming{padding:0 8px}
+.runs-none{padding:6px 8px;color:var(--dim);max-width:44ch}
+@media (max-width:1100px){
+  .dnow{grid-template-columns:minmax(0,1fr) 292px;gap:20px}
+  .dnow .drive-go{padding-left:20px}
+  .drive-tiles,.runs{gap:16px}
+}
+@media (max-width:900px){
+  .dnow{grid-template-columns:1fr;height:auto}
+  .dnow .drive-go{padding:20px 0 0;border-left:0;border-top:1px solid var(--line)}
+  .runs-list{max-height:300px}
+}
 .drive-row{display:flex;align-items:center;gap:12px;padding:6px 14px;cursor:pointer}
 .drive-row:hover{background:rgba(255,255,255,.04)}
 .drive-row.on{background:var(--panel2)}
 .drive-row .name{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-weight:500}
 .drive-row img{width:54px;height:30px;object-fit:cover;border-radius:4px;background:var(--well);flex:none}
-.drive-count,.drive-caret{color:var(--dim2);font-size:12px}
-.drive-kids{display:none}
-.drive-kids.on{display:block}
-.drive-row.drive-variant{padding-left:80px}
 
 /* Online: tools, list, and what you are about to join */
-.onl{display:flex;flex-direction:column;height:var(--drive-h,calc(100vh - 155px));min-height:420px}
+.onl{display:flex;flex-direction:column;height:var(--drive-h,calc(100vh - 105px));min-height:420px}
 .page > .card.onl{max-width:none;margin:0}
 .onl-bar{display:flex;align-items:center;gap:14px;padding-bottom:12px}
 .onl-tools{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex:1;min-width:0}
@@ -99,6 +164,9 @@
 .onl-foot{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;align-items:center;gap:10px 24px;padding-top:14px;border-top:1px solid var(--line)}
 .onl-sel{display:flex;align-items:center;gap:6px;min-width:0}
 .onl-foot .drive-pick{flex:1;flex-direction:row;align-items:center;gap:12px;min-width:0;padding:0;background:none}
+.onl-foot .drive-pick .dp-none{display:none}
+.onl-car{display:flex;align-items:center;gap:8px;min-width:0}
+.onl-car .dp-sel{flex:0 1 120px}
 .onl-foot .drive-pick img{flex:none;width:78px;height:44px;min-height:0}
 .onl-foot .drive-pick .dp-bar{flex:1;min-width:0;padding:0}
 .onl-foot .drive-pick b{font-size:13px}
@@ -116,6 +184,7 @@
 .onl-foot > .drive-status{grid-column:1 / -1;margin:0}
 .onl-foot > .drive-status:not(:has(b)){display:none}
 .roam-opts{display:flex;flex-wrap:wrap;align-items:end;gap:10px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.roam-fields{display:contents}
 .roam-opts label.f{margin:0;min-width:112px}
 .roam-opts label.ctl{margin:0 0 6px}
 .roam-note{padding:8px 0 0}
@@ -131,11 +200,6 @@
 .pen-card .row{gap:12px;margin-bottom:6px}
 .list-head{align-items:center}
 .list-head h2{margin:0}
-
-/* Tracks, until it moves to the list + detail template */
-.grid.g3 > .stat{border-radius:var(--r);background:none}
-.grid.g3 > .stat > img,.grid.g3 > .stat > .no-pic{border-radius:var(--r);background:var(--well) !important}
-.grid.g3 > .stat > div:last-child{padding:8px 0 4px !important}
 
 /* Mods and sharing */
 .lib-tabs{margin-bottom:10px}
