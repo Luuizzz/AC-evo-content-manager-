@@ -15,7 +15,7 @@ let driveFilter = {
   sort: 'players',
   mode: '',          // '' every server, 'roam' free roam only, 'race' the rest
   hideFull: true,
-  hideLocked: false,
+  password: '',      // '' any, 'no' without one, 'yes' only with one
   hasPlayers: false,
   haveTrack: false,
   haveCar: false,
@@ -26,6 +26,10 @@ let driveLocal = null;
 // the server a typed address or a favourite resolved to - it is deliberately
 // not in the captured list, so serverOf falls back to this
 let directPicked = null;
+
+/* A launch asked for from a list, {pick, page, at}: the page it belongs to
+   presses the button once it knows enough to. */
+let _repeat = null;
 
 async function drivePage() { return driveScreen(false); }
 async function onlinePage() { return driveScreen(true); }
@@ -72,6 +76,8 @@ async function driveScreen(online) {
      survived a build. Anything a paint function touches belongs up here. */
   // Refresh-list button, when the Public servers sub-mode has built one.
   let pullBtn = null;
+  let repeat = _repeat && _repeat.page === (online ? 'online' : 'drive') && Date.now() - _repeat.at < 10000 ? _repeat : null;
+  _repeat = null;
   let carMap = null, carMapOf = null;
   // set once the Online panel exists; paintModeBar runs before it does
   let _onlReady = false;
@@ -369,9 +375,9 @@ async function driveScreen(online) {
 
   /* The headline numbers of the car, in the line under its name. ⚠ A figure
      that is not from the trim's own sheet (nearly every mod) carries a "~". */
-  let specLine = { car: '', text: '' };
+  let specLine = { car: '', text: '', tip: '' };
   async function drawSpecs(carId) {
-    specLine = { car: carId, text: '' };
+    specLine = { car: carId, text: '', tip: '' };
     if (!carId) return;
     const r = await api('car/specs?preset=' + encodeURIComponent(carId), null, { quiet: true });
     if (specLine.car !== carId) return;
@@ -380,6 +386,10 @@ async function driveScreen(online) {
       const v = specValue(sp, k);
       return v === undefined ? '' : k === 'drive' ? v : carNum(k, v, specGuess(sp, k));
     }).filter(Boolean).join(' · ');
+    specLine.tip = ['power', 'torque', 'weight', 'pw', 'accel', 'speed', 'drive', 'gears'].map(k => {
+      const v = specValue(sp, k);
+      return v === undefined ? '' : `${tt(CAR_FIELDS[k].label)}: ${k === 'drive' ? `${v} (${tt(DRIVE_WORD[v] || '')})` : carNum(k, v, specGuess(sp, k))}`;
+    }).filter(Boolean).join('\n');
     paintSub();
   }
   function carSub() {
@@ -388,7 +398,7 @@ async function driveScreen(online) {
   }
   function paintSub() {
     const n = carHead.querySelector('.dp-sub');
-    if (n) { n.textContent = carSub(); n.title = n.textContent; }
+    if (n) { n.textContent = carSub(); n.title = (specLine.car === sel.car && specLine.tip) || n.textContent; }
   }
   /* The versions of the car that may be driven where one is going. */
   function paintVariants() {
@@ -797,7 +807,6 @@ async function driveScreen(online) {
     frSel.value = names.includes(sel.fr_place) ? sel.fr_place : '';
     sel.fr_place = frSel.value;
   }
-  const SP_HINT = tt('Starts the session and opens the pit menu, where you can change the setup. An open game goes on from where it is.');
   // the step checklist sits right under the button it reports on
   const stepsBox = el('div', 'jobsteps');
   stepsBox.hidden = true;
@@ -849,7 +858,7 @@ async function driveScreen(online) {
   // panel is current (a rebuild replaces driveScreen._closeIp)
   driveScreen._closeIp = () => {
     onl.classList.remove('direct-open');
-    ipBtn.classList.remove('primary');
+    ipBtn.classList.remove('on');
   };
   if (!driveScreen._ipBound) {
     driveScreen._ipBound = true;
@@ -997,7 +1006,7 @@ async function driveScreen(online) {
     paintFavBtn();
     if (!pub) {
       onl.classList.remove('filters-open');
-      filtBtn.classList.remove('primary');
+      filtBtn.classList.remove('on');
     }
   }
   _onlReady = true;
@@ -1458,6 +1467,15 @@ async function driveScreen(online) {
       modeSel.append(o);
     });
     modeSel.onchange = () => { driveFilter.mode = modeSel.value; paintServers(); };
+    const pwSel = el('select');
+    pwSel.setAttribute('aria-label', tt('Password'));
+    [['', tt('With or without password')], ['no', tt('Without password')], ['yes', tt('Only with password')]].forEach(([v, lab]) => {
+      const o = el('option', null, esc(lab));
+      o.value = v;
+      o.selected = v === driveFilter.password;
+      pwSel.append(o);
+    });
+    pwSel.onchange = () => { driveFilter.password = pwSel.value; paintServers(); };
     const chk = (key, lab) => {
       const l = el('label', 'ctl');
       const c = el('input');
@@ -1469,9 +1487,8 @@ async function driveScreen(online) {
     };
     const maps = srvFilters._maps = chk('customMap', tt('Custom maps only'));
     maps.style.display = sel.roam ? '' : 'none';
-    srvFilters.append(sort, modeSel, maps,
+    srvFilters.append(sort, modeSel, pwSel, maps,
       chk('hideFull', tt('Hide full')),
-      chk('hideLocked', tt('Hide password')),
       chk('hasPlayers', tt('Has players')),
       chk('haveTrack', tt('Track I have')),
       chk('haveCar', tt('Car I have')),
@@ -1508,6 +1525,7 @@ async function driveScreen(online) {
         defaultServer();
         // (the list on screen may be another tab's by now)
         if (sel.via === 'server') { paintServers(); paintVia(); }
+        runRepeat();
       });
     }
   }
@@ -1560,7 +1578,7 @@ async function driveScreen(online) {
     let rows = (d.servers || []).filter(s => {
       if (driveFilter.hideFull && num(s.players) >= num(s.max_players)
           && num(s.max_players) > 0) return false;
-      if (driveFilter.hideLocked && s.locked) return false;
+      if (driveFilter.password && !!s.locked !== (driveFilter.password === 'yes')) return false;
       const kind = sel.roam ? 'roam' : driveFilter.mode;
       if (kind === 'roam' && !s.free_roam) return false;
       if (kind === 'race' && s.free_roam) return false;
@@ -1602,7 +1620,7 @@ async function driveScreen(online) {
       const name = el('div', 'name');
       name.append(el('span', 'nm',
         esc(s.name || tt('(unnamed)'))));
-      if (s.locked) name.append(el('span', 'pill', tt('password')));
+      if (s.locked) name.append(el('span', 'pill locked', tt('password')));
       if (s.free_roam && !sel.roam) name.append(el('span', 'pill roam', tt('Free roam')));
       if (sel.roam && String(s.track || '').toLowerCase() !== 'eifel') {
         const pill = el('span', 'pill roam', tt('Custom map'));
@@ -1763,10 +1781,6 @@ async function driveScreen(online) {
       return;
     }
     if (rows[0] && !rows.some(s => s.id === sel.local_id)) sel.local_id = (rows.find(s => s.running) || rows[0]).id;
-    const note = el('div', 'tiny dim');
-    note.style.padding = '6px 4px 10px';
-    note.textContent = tt('Join starts the server if it is stopped, lists it in the lobby and opens Multiplayer.');
-    trkList.append(note);
     rows.forEach(s => {
       const on = s.id === sel.local_id;
       const r = el('div', 'drive-row' + (on ? ' on' : ''));
@@ -1839,6 +1853,7 @@ async function driveScreen(online) {
         + (thumbBust ? '&t=' + thumbBust : '') + picV(),
       c ? c.base_label || c.label : tt('Pick a car'),
       carSub(), pickCar);
+    paintSub();
     if (sel.via === 'server') {
       const s = serverOf();
       paintHead(trkHead,
@@ -1945,7 +1960,7 @@ async function driveScreen(online) {
     }
     paintTracks();
     paintSelected();
-    if (lastJob) paintGo(lastJob);
+    if (lastJob) onDrive(lastJob);
   }
 
   let trkSearchT = 0;
@@ -2012,6 +2027,13 @@ async function driveScreen(online) {
       if (driveBtn.disabled) { toast(tt('Something is already starting'), true); return false; }
       driveBtn.click();
       return true;
+    },
+    /* Put a pick in and start it, on whatever page that is. */
+    repeat(pick, o) {
+      const via = pick.via || 'sp', page = via === 'server' || via === 'local' ? 'online' : 'drive';
+      if (via === 'sp' && !online && !sel.roam) { now.apply(pick, o); now.start(); return; }
+      _repeat = { pick, page, at: Date.now() };
+      openPick(pickToSel(pick, o));
     },
     canStart: () => !driveBtn.disabled && !jobBusy(lastJob),
     luck: drawLots,
@@ -2085,6 +2107,19 @@ async function driveScreen(online) {
 
   paintVia();
 
+  /* What the button is going to do, or what it lacks. */
+  function goHint(open) {
+    const v = sel.via;
+    if (v === 'local' && !(sel.car && localOf())) return tt('Pick your ACECM server and an allowed car, then Join.');
+    if (v === 'server' && !(sel.car && (sel.server_ip || sel.server_id))) return tt('Pick a public server and an allowed car, then Join.');
+    if (v === 'roam' && !(sel.car && sel.fr_start)) return tt('Pick a car and a start place, then Drive.');
+    if (v === 'sp' && !(sel.car && pickedTrack())) return tt('Pick a car and track, then Drive.');
+    if (open) return v === 'server' || v === 'local' ? tt('The game is open: Join takes it there.') : tt('The game is open: Drive goes on with it.');
+    return v === 'local' ? tt('Starts your server if it is stopped, opens the game and joins.')
+      : v === 'server' ? tt('Opens the game and joins with this car.')
+      : v === 'roam' ? tt('Opens the game on the map, at the place you chose.')
+      : tt('Opens the game and leaves you in the pit menu, where you can change the setup.');
+  }
   function idleLabel() {
     if (sel.via === 'local')
       return (localOf() && !localOf().running) ? tt('Start & Join') : tt('Join');
@@ -2117,7 +2152,7 @@ async function driveScreen(online) {
     const other = busy && elsewhere(r);
     driveBtn.disabled = busy && !other;
     driveBtn.textContent = other ? (sel.via === 'server' || sel.via === 'local' ? tt('Join this instead') : tt('Drive this instead'))
-      : busy ? tt(JOB_STEP[phase] || r.hint || phase) + '…' : idleLabel();
+      : busy ? tt(JOB_STEP[phase] || 'Working') + '…' : idleLabel();
   }
   /* Everything the job reports arrives through the live feed now, so there
      is no Drive timer to arm, disarm or lose (see the live feed notes). */
@@ -2151,20 +2186,36 @@ async function driveScreen(online) {
     // the one-line status is only for "nothing running": the checklist
     // carries everything about a job
     if (busy || !stepsBox.hidden) st.textContent = '';
-    else if (r.game_running) st.textContent = sel.via === 'server' || sel.via === 'local'
-      ? tt('The game is open: Join takes it there.')
-      : tt('The game is open: Drive goes on with it.');
-    else st.textContent = sel.via === 'local'
-      ? tt('Pick your ACECM server and an allowed car, then Join.')
-      : sel.via === 'server' ? tt('Pick a public server and an allowed car, then Join.')
-      : sel.via === 'roam' ? tt('Pick a car and a start place, then Drive.')
-      : sel.car && pickedTrack() ? '' : tt('Pick a car and track, then Drive.');
+    else st.textContent = goHint(r.game_running);
     // a finished list capture brings new servers: rebuild once for it
     if (r.kind === 'capture' && phase === 'launched' && (r.captured || 0) > 0
         && driveScreen._reloadedFor !== r.started) {
       driveScreen._reloadedFor = r.started;
       setTimeout(driveAgain, 500);
     }
+  }
+
+  /* What the list asked for: started if it is still what is chosen, and
+     nothing is left for the user to say. */
+  async function runRepeat() {
+    if (!repeat || (sel.via === 'server' && d.servers_pending)) return;
+    const { pick } = repeat;
+    repeat = null;
+    if (sel.via === 'server' && !(driveLocal && driveLocal.track_map)) driveLocal = await api('browser/local', null, { quiet: true }) || {};
+    if (!now.shown() || pick.car !== sel.car || (pick.via || 'sp') !== sel.via) return;
+    if (sel.via === 'server') {
+      const s = serverOf();
+      if (s && (pick.server_ip ? s.server_ip !== pick.server_ip : s.id !== pick.server_id)) return;
+      if (!s) { toast(tt('That server is not in the list now. Refresh it, or press Join to try its address.'), true); return; }
+      if (s.locked) {
+        pwInp.focus();
+        toast(tt('This server asks for a password'));
+        return;
+      }
+    } else if (sel.via === 'local' && !localOf()) { toast(tt('That server of yours no longer exists'), true); return; }
+    const allow = allowedCars();
+    if (allow && !carAllowed(carOf(sel.car) || { id: sel.car }, allow)) { toast(tt('This server does not allow that car - pick one it does'), true); return; }
+    now.start();
   }
 
   async function joinInEvoview(replace) {
@@ -2234,8 +2285,8 @@ async function driveScreen(online) {
     driveBtn.textContent = tt('Starting…');
     const r = await api('drive', body(), { quiet: true });
     if (r.ok) await Promise.race([liveKick(), new Promise(done => setTimeout(done, 3000))]);
-    else if (driveBtn.isConnected) st.innerHTML = `<b style="color:var(--red)">${esc(r.error || tt('Failed'))}</b>`;
-    else toast(r.error || tt('Failed'), true);
+    else if (driveBtn.isConnected) st.innerHTML = `<b style="color:var(--red)">${esc(said(r.error) || r.error || tt('Failed'))}</b>`;
+    else toast(said(r.error) || r.error || tt('Failed'), true);
   }
   // a capture that finished BEFORE this page was built must not trigger
   // the rebuild-once below on first paint
@@ -2252,4 +2303,5 @@ async function driveScreen(online) {
       loadServers();
     }
   });
+  runRepeat();
 }

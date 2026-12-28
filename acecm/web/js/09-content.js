@@ -321,6 +321,7 @@ function dropProgress() {
   };
 }
 
+const sizeMb = n => (n >= 1000 ? fmtNum(n / 1000, 1) + '\u00a0GB' : fmtNum(n) + '\u00a0MB');
 function mb(n) { return (n / 1048576).toFixed(1) + ' MB'; }
 
 /* ---- the bar the whole app shows ---------------------------------------
@@ -645,8 +646,8 @@ function libRow(item, shareUrl, acemod, audit) {
   const issue = libIssue(item, audit);
   const cars = (item.cars || []).map(x => x.label || x.id).join(', ');
   const sub = (isCar
-    ? [(item.size_mb || 0) + ' MB', cars, item.client_ok && !item.server_ok && !issue ? t('only in your game, not on the server') : '']
-    : [item.size_mb ? item.size_mb + ' MB' : '', item.folder || item.name, item.layout || '',
+    ? [sizeMb(item.size_mb || 0), cars, item.client_ok && !item.server_ok && !issue ? t('only in your game, not on the server') : '']
+    : [item.size_mb ? sizeMb(item.size_mb) : '', item.folder || item.name, item.layout || '',
        item.files ? t('{n} files', { n: item.files }) : '']).filter(Boolean).map(esc).join(' · ');
   row.innerHTML =
     `<span class="name"><b>${esc(item.label || item.name)}</b>`
@@ -964,7 +965,7 @@ async function contentPage() {
   (au.mods || []).forEach(m => {
     const row = el('div', 'chk');
     row.innerHTML = `<span class="name"><b>${esc(m.name)}</b>`
-      + `<div class="tiny dim">${esc(m.size_mb)} MB`
+      + `<div class="tiny dim">${esc(sizeMb(m.size_mb))}`
       + (m.issues || []).map(i => `<br><span style="color:var(--gold)">${esc(issueText(i))}</span>`).join('')
       + `</div></span>`
       + `<span class="pill ${m.server_ok ? 'on' : 'off'}"><i class="dot"></i>${esc(t('server'))}</span>`

@@ -91,7 +91,7 @@ function cvCss() {
   .cv-queue .s{color:var(--dim);white-space:nowrap} .cv-queue .s.done{color:var(--ok)} .cv-queue .s.running{color:var(--fg)} .cv-queue .s.error{color:var(--red)}
   .cv-meta{padding:7px 9px}
   .cv-meta b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .cv-meta span{font-size:12px;color:var(--dim)}
+  .cv-meta span{display:block;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .cv-lays{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:10px}
   .cv-lays > .tiny{flex-basis:100%}
   .cv-lay{display:inline-flex;align-items:center;gap:6px}
@@ -531,7 +531,7 @@ async function convertPage() {
       const lay = (c.layouts || []).length > 1 ? t('{n} layouts', { n: c.layouts.length }) : '';
       return [c.country, c.length, c.pitboxes ? t('{n} boxes', { n: c.pitboxes }) : '', lay].filter(Boolean).map(esc).join(' · ') || esc(c.folder);
     }
-    return [c.year, c.power, c.class].filter(Boolean).map(esc).join(' · ') || esc(c.folder);
+    return [c.year, String(c.power || '').replace(/^(\d+)\s*bhp$/i, (m, n) => `${n} ${t('hp')}`), c.class === 'race' ? t('race car') : c.class === 'street' ? t('road car') : c.class].filter(Boolean).map(esc).join(' · ') || esc(c.folder);
   }
   let shownNow = [];
   function paint() {
@@ -567,7 +567,7 @@ async function convertPage() {
         im.append(plus);
       }
       card.append(im, el('div', 'cv-meta', '<b>' + esc(c.name || c.folder) + '</b><span>'
-        + (T ? '' : esc(c.brand || '') + (c.brand ? ' · ' : '')) + line2(c) + '</span>'));
+        + (T || !c.brand || (c.name || '').toLowerCase().includes(c.brand.toLowerCase()) ? '' : esc(c.brand) + ' · ') + line2(c) + '</span>'));
       // a protected track can still be looked at (and pointed at another copy)
       card.onclick = () => { if (T || !c.protected) pick(c); };
       card.ondblclick = () => { if (!c.protected) { pick(c); go_.click(); } };

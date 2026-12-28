@@ -9,6 +9,13 @@
 .card .card:first-child{border-top:0;padding-top:0;margin-top:0}
 .page > .card > p,.page > .card > .dim,.page > .card > .tiny{max-width:72ch;color:var(--dim);line-height:1.55}
 .page > .card > .tiny.dim{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.page > .card > .row + *,.page > .card > .tiny + .row{margin-top:10px}
+.page > .card > div > .tiny.dim + .row{margin-top:8px}
+.page > .card > .row > .grow{overflow-wrap:anywhere}
+.page > .card > label.ctl:has(+ .tiny.dim){margin-bottom:0}
+/* what a checkbox does, under its words */
+.page > .card > label.ctl + .tiny.dim{margin-left:24px !important}
+.page > .card > .row > select{width:auto;max-width:320px}
 .page > .card > .tiny.dim.open{display:block;-webkit-line-clamp:unset}
 .page > .card > .tiny.dim.clamped{cursor:pointer}
 .page > .card > .tiny.dim.clamped:hover{color:var(--fg)}
@@ -35,7 +42,7 @@
 .warn:not(.pill) b{color:var(--gold);font-weight:600}
 #attention:empty{display:none}
 #attention{padding:10px var(--gut) 0}
-#attention > div{margin-bottom:6px;font-size:12px}
+#attention > div{display:flex;align-items:center;gap:16px;margin-bottom:6px;font-size:12px}
 #attention b{margin-right:6px}
 
 /* Lists and tables */
@@ -147,6 +154,10 @@ body:has(.onl:not([style*="none"])) #toast{bottom:84px}
 .pk-tabs{flex:1;min-width:0;height:100%}
 .lib.lib-pick{--gut:16px;grid-template:auto minmax(0,1fr) / minmax(0,1fr)}
 .lib-pick .lib-left{border-right:0}
+/* its filter goes beside the list, never over what it filters */
+.pk-box.pk-list:has(.with-side){width:min(960px,100%)}
+.lib-pick.with-side{grid-template-columns:minmax(0,1fr) 340px}
+.lib-side{min-height:0;overflow:auto;padding:16px;border-left:1px solid var(--line)}
 .lib-pick .lv-g,.lib-pick .lv-stick{background:var(--panel)}
 .ask-box-h{width:min(460px,100%)}
 
@@ -185,10 +196,12 @@ kbd{display:inline-block;min-width:18px;padding:0 5px;margin-right:6px;border-ra
 .act.bad .actdot{background:var(--red)}
 @keyframes pulse{50%{opacity:.3}}
 .jobsteps{margin-top:14px;padding:12px 14px;border-radius:var(--r);background:var(--well)}
-.jobhead{display:flex;justify-content:space-between;margin-bottom:6px}
+.jobhead{display:flex;align-items:center;gap:10px;min-height:22px;margin-bottom:6px}
+.jobhead .jobtot{margin-left:auto;font-variant-numeric:tabular-nums}
+.jobx{width:22px !important;min-height:22px !important;margin-right:-4px}
 .jobhead b{font-weight:600}
 .jobstep{display:grid;grid-template-columns:16px 1fr auto;gap:8px;align-items:center;padding:2px 0}
-.jobstep .jobicon{display:flex;justify-content:center;font-size:11px}
+.jobstep .jobicon{display:flex;align-items:center;justify-content:center;height:20px}
 .jobstep .jobtime{color:var(--dim2);font-variant-numeric:tabular-nums}
 .jobstep.done{color:var(--dim)}
 .jobstep.done .jobicon{color:var(--ok)}
@@ -246,8 +259,9 @@ kbd{display:inline-block;min-width:18px;padding:0 5px;margin-right:6px;border-ra
 .lv-r .th{position:relative;flex:none;width:54px;height:30px;border-radius:4px;overflow:hidden;background:var(--well);
   display:flex;align-items:center;justify-content:center;color:#4a4a4a}
 .lv-r .th img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.lv-r .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-r .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lv-r .nm svg{vertical-align:-2px;margin-left:7px;color:var(--gold)}
+.lv-r .md{flex:1 0 auto;margin-left:-4px;color:var(--dim2);font-size:12px}
 .lv-r .kv{flex:none;color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .lv-r .kv.no,.nodata{color:var(--dim2)}
 .star{width:28px;min-height:28px;padding:0;background:none;color:var(--dim2);flex:none}
@@ -340,8 +354,12 @@ kbd{display:inline-block;min-width:18px;padding:0 5px;margin-right:6px;border-ra
 input::-webkit-calendar-picker-indicator[list],.tags input::-webkit-calendar-picker-indicator{display:none!important}
 .view-name{width:150px;min-height:26px;align-self:center}
 
-.gs-fields { max-width: 760px; }
-.gs-fields label.f { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 260px); gap: 0 24px; align-items: center; margin: 0; padding: 7px 0; }
-.gs-fields label.f > input { grid-column: 2; grid-row: 1 / span 2; }
-.gs-fields .gs-sec .grid { display: block; }
-.gs-fields [hidden] { display: none; }
+/* Settings > Game: the name on the left, its value on the right */
+.gs-fields{max-width:720px;margin-bottom:16px}
+.gs-fields label.f,.gs-fields label.ctl{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:0 24px;align-items:center;min-height:38px;margin:0;padding:4px 0}
+.gs-fields label > span{margin:0;color:var(--fg);font-size:13px}
+.gs-fields label > input[type=checkbox]{margin:0}
+.key{margin-left:6px;color:var(--dim2);font:12px var(--mono)}
+.gs-sec{margin-top:10px;padding-top:12px;border-top:1px solid var(--line)}
+.gs-sec b{color:var(--fg);font-weight:600;font-size:13px}
+.gs-in{margin-top:4px}

@@ -113,9 +113,13 @@ function pickWords(pick, o) {
     : via !== 'sp' ? pick.server_name || (at.track ? `${at.track} ${at.layout || ''}`.trim() : via === 'local' ? t('Your server') : pick.server_ip || t('A public server'))
     : x ? trackName(trackItems([x])[0]) : pick.custom_track || (at.track ? `${at.track} ${at.layout || ''}`.trim() : t('No track'));
   const mode = via === 'sp' ? enumLabel(pick.game_mode || 'PRACTICE') : t(via === 'roam' ? 'Free roam' : 'Online');
+  const sky = (via === 'sp' || via === 'roam') && pick.weather && pick.weather !== 'CLEAR' ? enumLabel(pick.weather) : '';
+  // said beside the place, when it is not the usual: practice, clear sky
+  const extra = [via !== 'sp' || (pick.game_mode || 'PRACTICE') !== 'PRACTICE' ? (pick.game_mode === 'RACE_WEEKEND' ? t('Weekend') : mode) : '',
+    sky].filter(Boolean).join(', ');
   const lost = !pick.car || car || !o.anyCar ? '' : t('You no longer have this car: {name}', { name: carName });
   const gone = via !== 'sp' || x || !o.tracks.length ? '' : t('You no longer have this track: {name}', { name: place });
-  return { car: carName, place, mode, lost: [lost, gone].filter(Boolean).join('\n'), model: car ? car.model || car.id : '' };
+  return { car: carName, place, mode, sky, extra, lost: [lost, gone].filter(Boolean).join('\n'), model: car ? car.model || car.id : '' };
 }
 
 /* Any car or track, of a view and unless it is locked. */
@@ -224,8 +228,8 @@ function combosPanel(dr) {
     const r = el('div', 'run' + (o.on ? ' on' : '') + (w.lost ? ' lost' : ''));
     const b = el('button', 'run-b');
     b.innerHTML = `<span class="th">${icon(ICON.car, 22)}</span><span class="tx"><span class="nm"><span>${esc(o.title || w.car)}</span>${o.when ? `<span class="wh">${esc(o.when).replace(/, .*/, '<span class="ck">$&</span>')}</span>` : ''}</span><span class="sb"></span></span>`;
-    b.querySelector('.sb').textContent = w.lost ? w.lost.split('\n').join('. ') : o.sub(w);
-    b.title = w.lost || [w.car, w.place, w.mode, o.tip].filter(Boolean).join('\n');
+    b.querySelector('.sb').innerHTML = `<span>${w.lost ? esc(w.lost.split('\n').join('. ')) : o.both ? `<span class="ca">${esc(w.car)} · </span>${esc(w.place)}` : esc(o.sub(w))}</span>${!w.lost && w.extra ? `<span class="xt">${esc(w.extra)}</span>` : ''}`;
+    b.title = w.lost || [w.car, w.place, w.mode, w.sky, o.tip].filter(Boolean).join('\n');
     if (w.lost) b.querySelector('.th').innerHTML = icon(ICON.warn, 17);
     else if (w.model) {
       const img = el('img');
@@ -238,11 +242,11 @@ function combosPanel(dr) {
     if (o.flag) b.querySelector('.nm').append(el('span', 'flag', esc(o.flag)));
     b.onclick = () => dr.apply(pick, { at, combo: o.id || '' });
     r.append(b);
-    if (!w.lost && (pick.via || 'sp') === 'sp') {
+    if (!w.lost) {
       const go1 = el('button', 'icon ghost run-go', icon(ICON.play, 15));
-      go1.title = t('Drive it now');
+      go1.title = t({ server: 'Join now', local: 'Join now' }[pick.via] || 'Drive it now');
       go1.setAttribute('aria-label', `${go1.title}: ${o.title || w.car}, ${w.place}`);
-      go1.onclick = () => { dr.apply(pick, { at, combo: o.id || '' }); dr.start(); };
+      go1.onclick = () => dr.repeat(pick, { at, combo: o.id || '' });
       r.append(go1);
     }
     return r;
@@ -276,7 +280,7 @@ function combosPanel(dr) {
     for (const p of [...combos.list].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))) {
       if (naming && naming.id === p.id) { mine.l.append(nameRow(naming.node)); continue; }
       const on = p === used;
-      const r = row(p.pick, null, { id: p.id, title: p.name, on, flag: on && changed ? t('changed') : '', sub: w => `${w.car} · ${w.place}` });
+      const r = row(p.pick, null, { id: p.id, title: p.name, on, flag: on && changed ? t('changed') : '', sub: w => `${w.car} · ${w.place}`, both: true });
       const m = el('button', 'icon ghost run-more', icon(ICON.more, 16));
       m.title = t('Options');
       m.setAttribute('aria-label', `${t('Options')}: ${p.name}`);
@@ -287,7 +291,7 @@ function combosPanel(dr) {
         { label: t('Export…'), run: () => combos.export([p]) },
         { label: t('Delete'), danger: true, run: () => combos.remove(p, paint) },
       ], { right: true });
-      r.append(m);
+      r.insertBefore(m, r.querySelector('.run-go'));
       mine.l.append(r);
     }
     if (!mine.l.children.length) mine.l.append(el('div', 'runs-none', esc(t('Save the car, the track and the session you have chosen, and come back to them with one click.'))));

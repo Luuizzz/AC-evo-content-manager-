@@ -91,6 +91,7 @@ async function serversPage() {
     }
   }
   pc.append(prow, pdim);
+  pc.hidden = !prow.children.length;
 
   const head = el('div', 'row list-head');
   head.append(el('h2', 'grow', t('Your servers')));
@@ -98,6 +99,7 @@ async function serversPage() {
   stopAll.onclick = async () => { await api('server/stop', {}); toast(t('Stopped')); };
   const add = el('button', '', t('New server'));
   add.onclick = () => { editing = { ...template }; serversPage(); };
+  stopAll.hidden = !profiles.length;
   head.append(stopAll, add);
   p.append(el('div', 'card').appendChild(head).parentElement);
 

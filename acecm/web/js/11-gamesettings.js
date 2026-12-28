@@ -12,9 +12,20 @@ const GS_NAMES = {
   reflections: 'Reflections', motion_blur: 'Motion blur', master: 'Master volume', engine: 'Engine', tyres: 'Tyres', ui: 'Interface',
   mute_in_background: 'Mute when the game is not in front', devices: 'Devices', bindings: 'Bindings',
 };
+/* Other words people look for them by, in both languages. */
+const GS_ALSO = {
+  steering_lock: 'volante direccion giro grados rotacion wheel rotation degrees', ffb_gain: 'fuerza volante ffb fuerza del volante wheel strength intensidad',
+  min_force: 'volante ffb force feedback wheel', damper_gain: 'volante ffb dureza resistencia wheel', road_effects: 'volante ffb vibracion baches bumps wheel',
+  kerb_effects: 'volante ffb vibracion bordillos curbs wheel', invert_ffb: 'fuerza volante ffb al reves wheel', speed_sensitivity: 'volante direccion steering',
+  deadzones: 'zona muerta pedales', bindings: 'botones teclas asignaciones buttons keys', devices: 'volante mando pedales wheel gamepad',
+  width: 'resolucion resolution pantalla screen', height: 'resolucion resolution pantalla screen', fullscreen: 'ventana window display', vsync: 'sincronizacion vertical',
+  frame_limit: 'fps fotogramas frames', fov: 'campo de vision angulo camara camera', upscaler: 'dlss fsr escalado', quality: 'graficos graphics', motion_blur: 'desenfoque',
+  master: 'sonido audio sound', engine: 'sonido motor sound', tyres: 'sonido ruedas gomas sound tires', ui: 'sonido menus sound', mute_in_background: 'sonido silencio sound',
+};
+const gsWords = k => Query.norm([k, k.replace(/_/g, ' '), GS_NAMES[k], gsName(k), GS_ALSO[k]].join(' '));
 const gsName = k => (GS_NAMES[k] ? t(GS_NAMES[k]) : k);
 // the readable name, and under it the name the game uses
-const gsLabel = (k, extra) => `<span>${esc(gsName(k))}${extra || ''}${GS_NAMES[k] ? `<div class="tiny dim">${esc(k)}</div>` : ''}</span>`;
+const gsLabel = (k, extra) => `<span>${esc(gsName(k))}${extra || ''}${GS_NAMES[k] ? ` <span class="key">${esc(k)}</span>` : ''}</span>`;
 let gsQuery = '';
 async function gameSettingsPage() {
   const p = $('#page');
@@ -55,7 +66,7 @@ async function gameSettingsPage() {
   const bAll = el('button', 'sm', t('Export all settings'));
   const bOne = el('button', 'sm', t('Export this file only'));
   const bImp = el('button', 'sm', t('Import settings…'));
-  const devs = el('label', 'tiny dim');
+  const devs = el('label', 'row tiny dim');
   const devChk = el('input');
   devChk.type = 'checkbox';
   devs.append(devChk, document.createTextNode(' ' + t('include controller bindings')));
@@ -157,11 +168,10 @@ async function gameSettingsPage() {
       if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
         const sec = el('div', 'gs-sec');
         sec.style.gridColumn = '1 / -1';
-        sec.dataset.q = (k + ' ' + gsName(k)).toLowerCase();
+        sec.dataset.q = gsWords(k);
         sec.append(el('div', 'tiny dim',
-          `<b style="color:var(--fg)">${esc(gsName(k))}</b>` + (GS_NAMES[k] ? ` · ${esc(k)}` : '')));
-        const g = el('div', 'grid g2');
-        g.style.margin = '6px 0 12px';
+          `<b>${esc(gsName(k))}</b>` + (GS_NAMES[k] ? ` <span class="key">${esc(k)}</span>` : '')));
+        const g = el('div', 'gs-in');
         sec.append(g);
         parent.append(sec);
         render(v, g, here);
@@ -169,7 +179,7 @@ async function gameSettingsPage() {
       }
       if (Array.isArray(v)) {
         const l = el('label', 'f', gsLabel(k, ' <span class="dim">· ' + esc(t('{n} item(s), read only', { n: v.length })) + '</span>'));
-        l.dataset.q = (k + ' ' + gsName(k)).toLowerCase();
+        l.dataset.q = gsWords(k);
         const ta = el('input');
         ta.value = JSON.stringify(v).slice(0, 120);
         ta.disabled = true;
@@ -181,13 +191,13 @@ async function gameSettingsPage() {
         const l = el('label', 'ctl');
         const cb = el('input'); cb.type = 'checkbox'; cb.checked = v;
         cb.onchange = () => setAt(draft, here, cb.checked);
-        l.append(cb, el('span', null, gsLabel(k)));
-        l.dataset.q = (k + ' ' + gsName(k)).toLowerCase();
+        l.append(el('span', null, gsLabel(k)), cb);
+        l.dataset.q = gsWords(k);
         parent.append(l);
         return;
       }
       const l = el('label', 'f', gsLabel(k));
-      l.dataset.q = (k + ' ' + gsName(k)).toLowerCase();
+      l.dataset.q = gsWords(k);
       const inp = el('input');
       const numeric = typeof v === 'number';
       inp.type = numeric ? 'number' : 'text';
@@ -210,8 +220,8 @@ async function gameSettingsPage() {
   const sift = box => {
     let any = false;
     for (const n of box.children) {
-      const q = gsQuery.trim().toLowerCase();
-      let hit = !q || (n.dataset.q || '').includes(q);
+      const q = Query.norm(gsQuery).split(/\s+/).filter(Boolean);
+      let hit = q.every(w => (n.dataset.q || '').includes(w));
       const inner = n.classList.contains('gs-sec') ? n.lastElementChild : null;
       if (inner) {
         if (hit) inner.querySelectorAll('[data-q]').forEach(x => { x.hidden = false; });

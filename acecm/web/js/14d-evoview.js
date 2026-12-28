@@ -487,7 +487,7 @@ const evoTrackImg = f => String(f).startsWith('ac1:')
   ? 'api/convert/track_preview?thumb=1&car=' + encodeURIComponent(String(f).slice(4))
   : 'api/thumb/track?small=1&folder=' + encodeURIComponent(f);
 const evoTag = x => (x.ac1 ? 'AC1' : (x.mod ? t('mod') : ''));
-const evoKm = m => (m ? (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' km' : '');
+const evoKm = m => (m ? fmtNum(m / 1000, m < 10000 ? 2 : 1) + ' km' : '');
 
 /* ---------------------------------------------------------------- Drive -- */
 async function evoDrivePage() {
@@ -501,7 +501,7 @@ async function evoDrivePage() {
   evoProf = evoProfile(d.profile);
   evoEnvSet = new Set(d.env || []);
   if (!d.exe) {
-    p.append(el('div', 'err', t('evoview.exe not found. Put it in the tools folder next to ACECM, or set viewer_exe in Settings.')));
+    p.append(el('div', 'err', t('evoview.exe not found. Put it in the tools folder next to ACECM and open this page again.')));
   }
   const tracks = d.tracks || [], cars = d.cars || [];
   const sel = evoProf;
@@ -1390,7 +1390,7 @@ const evoDur = s => {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
   return h ? `${h} h ${m} min` : m ? `${m} min ${String(x).padStart(2, '0')} s` : `${x} s`;
 };
-const evoMb = b => (b > 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB');
+const evoMb = b => (b > 1e9 ? fmtNum(b / 1e9, 1) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB');
 const EVO_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const EVO_MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
                    'September', 'October', 'November', 'December'];
@@ -1427,6 +1427,8 @@ function evoTrackThumb(t, cls) {
   return box;
 }
 
+// the replay evoview is playing, if it was started here
+let evoRepOn = '';
 async function evoReplaysPage() {
   const [d, cat] = await Promise.all([api('evoview/replays'), api('evoview/catalog')]);
   const p = $('#page');
@@ -1440,7 +1442,7 @@ async function evoReplaysPage() {
     evoEnvSet = new Set(cat.env || []);
   }
   if (!d.exe) {
-    p.append(el('div', 'err', t('evoview.exe not found. Put it in the tools folder next to ACECM, or set viewer_exe in Settings.')));
+    p.append(el('div', 'err', t('evoview.exe not found. Put it in the tools folder next to ACECM and open this page again.')));
   }
   const reps = d.replays || [];
   const tracks = (cat && cat.tracks) || d.tracks || [];
@@ -1471,7 +1473,7 @@ async function evoReplaysPage() {
   requestAnimationFrame(fit);
 
   // ---- the list -------------------------------------------------------------
-  const head = el('div', 'row wrap evo-rep-head');
+  const head = el('div', 'row evo-rep-head');
   const search = el('input');
   search.type = 'search';
   search.placeholder = t('Filter by track, car or date…');
@@ -1486,7 +1488,6 @@ async function evoReplaysPage() {
   const openBtn = el('button', 'sm', t('Open folder'));
   openBtn.onclick = () => api('evoview/replay_folder', {});
   head.append(search, fsel, openBtn);
-  search.style.flex = '1 1 220px';
   const list = el('div', 'list drive-list evo-rep-rows');
   const reading = el('div', 'tiny dim evo-rep-reading');
   listCol.append(head, reading, list);
@@ -1574,13 +1575,20 @@ async function evoReplaysPage() {
   // upscaler and render scale: set once, folded away
   const picture = el('details', 'evo-more');
   picture.append(el('summary', null, t('Picture: upscaler and render scale')), knobBox);
-  goCol.append(tile, facts, goBtn, status, acts, startBox, picture, keys, logBox);
+  goCol.append(tile, facts, startBox, goBtn, status, acts, picture, keys, logBox);
   evoKnobs(knobBox, 'graphics', { groups: ['Upscaler'], noLater: true });
-  let startAt = 0;
+  let startAt = 0, playable = false, watching = false, sending = false;
+  /* The one being watched has nothing to press; another one may replace it. */
+  function paintGoBtn() {
+    const same = watching && evoRepOn === evoRepSel;
+    goBtn.textContent = same || sending ? t('Watching…') : t('Watch in evoview');
+    goBtn.disabled = same || sending || !playable;
+  }
 
   function paintSel() {
     const r = reps.find(x => x.path === evoRepSel);
-    goBtn.disabled = !r;
+    playable = !!r;
+    paintGoBtn();
     showBtn.disabled = !r;
     facts.innerHTML = '';
     startBox.innerHTML = '';
@@ -1603,9 +1611,12 @@ async function evoReplaysPage() {
     if (inf.cars && inf.cars.length) {
       const count = {};
       inf.cars.forEach(c => { count[c.model] = (count[c.model] || 0) + 1; });
-      const line = Object.entries(count).sort((a, b) => b[1] - a[1])
-        .map(([m, n]) => (n > 1 ? n + ' × ' : '') + carLabel(m)).join(', ');
-      add(inf.cars.length === 1 ? t('Car') : t('{n} cars', { n: inf.cars.length }), line);
+      const all = Object.entries(count).sort((a, b) => b[1] - a[1])
+        .map(([m, n]) => (n > 1 ? n + ' × ' : '') + carLabel(m));
+      const some = all.length > 5 ? all.slice(0, 4) : all;
+      add(inf.cars.length === 1 ? t('Car') : t('{n} cars', { n: inf.cars.length }), some.join(', ')
+        + (some.length < all.length ? ' ' + t('and {n} more', { n: all.length - some.length }) : ''));
+      if (facts.lastChild) facts.lastChild.title = all.join('\n');
       const missing = [...new Set(inf.cars.map(c => c.model))].filter(m => cars.length && !carOf(m));
       if (missing.length) add(t('Not installed'), missing.join(', ') + ' (' + t('shown with a stand-in') + ')');
     }
@@ -1631,14 +1642,17 @@ async function evoReplaysPage() {
     } else {
       startAt = 0;
     }
-    goBtn.disabled = !r || (track && track.missing) || inf.ok === false;
+    playable = !((track && track.missing) || inf.ok === false);
+    paintGoBtn();
   }
 
   // ---- evoview's state (shared with Drive: one evoview at a time) ----------
   function paintState(s) {
     s = s || {};
     const busy = s.state === 'starting' || s.state === 'running';
-    goBtn.textContent = busy ? t('Watching…') : t('Watch in evoview');
+    watching = busy;
+    if (!busy) evoRepOn = '';
+    paintGoBtn();
     stopBtn.hidden = !busy;
     const lines = {
       starting: t('Loading {what}…', { what: s.what || '' }),
@@ -1669,16 +1683,20 @@ async function evoReplaysPage() {
   async function play(replace) {
     const r = reps.find(x => x.path === evoRepSel);
     if (!r) return;
-    goBtn.disabled = true;
+    if (sending) return;
+    sending = true;
+    paintGoBtn();
     const res = await api('evoview/replay_play', { path: r.path, time: startAt, env: evoEnv(['graphics']),
                                                     replace: !!replace });
-    goBtn.disabled = false;
+    sending = false;
+    paintGoBtn();
     if (res && res.busy) {
       if (await ask(t('evoview is already running ({why}).\n\nStop it and watch this replay instead?', { why: res.error || '' }), t('Restart'))) play(true);
       return;
     }
     if (!res || !res.ok) { paintState({ state: 'error', detail: (res && res.error) || t('launch failed') }); return; }
     if (res.skipped && res.skipped.length) toast(t('Left out: {what}', { what: res.skipped.join(', ') }), true);
+    evoRepOn = r.path;
     paintState({ state: 'starting', what: res.what });
     watchState();
   }

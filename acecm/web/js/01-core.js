@@ -76,7 +76,7 @@ async function api(path, body, how) {
       return j;
     }
     // confirm: the caller asks; measuring: not done yet, no error
-    if (j && j.error && !j.confirm && !j.measuring && !(how && how.quiet)) toast(j.error, true);
+    if (j && j.error && !j.confirm && !j.measuring && !(how && how.quiet)) toast(said(j.error) || j.error, true);
     return j;
   } catch (e) {
     const late = !!(e && e.name === 'AbortError');
@@ -386,11 +386,11 @@ function paintActivity(s) {
   if (jobBusy(d) && !onJob) {
     const secs = cur ? liveNow() - cur.at : 0;
     chips.push({ cls: secs > JOB_SLOW ? 'warn' : 'busy', go: jobPage,
-      text: `${t(JOB_KIND[d.kind] || 'Working')}: ${t(JOB_STEP[d.phase] || d.hint || d.phase)}, ${fmtSecs(secs)}` });
+      text: `${t(JOB_KIND[d.kind] || 'Working')}: ${t(JOB_STEP[d.phase] || 'Working')}, ${fmtSecs(secs)}` });
   } else if (d.phase === 'failed' && d.started > _actFailSeen
              && !onJob) {
     chips.push({ cls: 'bad', go: jobPage, dismiss: () => { _actFailSeen = d.started; },
-      text: t('{what} failed: {why}', { what: t(JOB_KIND[d.kind] || 'Drive'), why: d.fault || t('see Drive') }) });
+      text: t('{what} failed: {why}', { what: t(JOB_KIND[d.kind] || 'Drive'), why: said(d.fault) || t('see Drive') }) });
   }
   const c = s.compress || {};
   if (c.active) chips.push({ cls: 'busy', go: 'settings',
@@ -459,14 +459,17 @@ function paintActivity(s) {
    the menu" and nothing else - not how long, not what came before, not what
    was next. This lists every step it has been through with its time, the one
    it is on, and the ones still ahead, and turns red on the step that failed.
-   opts: { onRetry, onStop } */
+   opts: { onRetry, onStop }. Once it is over it can be closed: _jobClosed is
+   the start of the one that was. */
+let _jobClosed = 0;
 function paintJobSteps(box, d, opts) {
   opts = opts || {};
-  const steps = (d && d.steps) || [];
+  d = d || {};
+  const steps = d.steps || [];
   // a finished job is kept on screen for 10 minutes, then the list goes away
   const last = steps[steps.length - 1];
   const stale = !jobBusy(d) && last && liveNow() - last.at > 600;
-  if (!steps.length || stale || d.phase === 'idle') {
+  if (!steps.length || stale || d.phase === 'idle' || (_jobClosed && _jobClosed === d.started && !jobBusy(d))) {
     if (box.dataset.key !== '') { box.dataset.key = ''; box.innerHTML = ''; }
     box.hidden = true;
     return;
@@ -484,7 +487,7 @@ function paintJobSteps(box, d, opts) {
     if (isLast && busy) state = 'now';
     else if (isLast && d.phase === 'failed') state = 'bad';
     else if (isLast && d.phase === 'cancelled') state = 'stop';
-    return { state, label: t(JOB_STEP[x.phase] || x.phase), hint: x.hint || '',
+    return { state, label: t(JOB_STEP[x.phase] || 'Working'), hint: x.hint || '',
              secs: until - x.at };
   });
   // the road ahead, dimmed - only while it is still moving
@@ -495,31 +498,44 @@ function paintJobSteps(box, d, opts) {
     const lastSeen = Math.max(-1, ...work.map(x => plan.indexOf(x.phase)));
     plan.slice(Math.max(at, lastSeen) + 1)
       .filter(p => !seen.has(p))
-      .forEach(p => rows.push({ state: 'todo', label: t(JOB_STEP[p] || p),
+      .forEach(p => rows.push({ state: 'todo', label: t(JOB_STEP[p]),
                                 hint: '', secs: null }));
   }
   const key = JSON.stringify([rows.map(r => [r.state, r.label, r.hint,
                                r.secs == null ? null : Math.round(r.secs)]),
-                              d.phase, d.fault, d.hint, d.stopping]);
+                              d.phase, d.fault, d.hint, d.stopping, langNow()]);
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   box.innerHTML = '';
   const head = el('div', 'jobhead');
   head.append(el('b', null, esc(t(JOB_KIND[d.kind] || 'Drive'))));
   const tot = work.length ? endAt - work[0].at : 0;
-  head.append(el('span', 'tiny dim', fmtSecs(tot)));
+  head.append(el('span', 'tiny dim jobtot', fmtSecs(tot)));
+  if (!busy) {
+    const x = el('button', 'icon ghost jobx', icon(ICON.close, 14));
+    x.title = t('Close');
+    x.setAttribute('aria-label', x.title);
+    x.onclick = () => { _jobClosed = d.started; box.dataset.key = ''; box.innerHTML = ''; box.hidden = true; if (opts.onClose) opts.onClose(); };
+    head.append(x);
+  }
   box.append(head);
-  const ICON = { done: '✓', now: '', bad: '✕', stop: '■', todo: '' };
+  const list = el('div', 'joblist');
+  box.append(list);
+  const mark = { done: icon(ICON.check, 13), now: '', bad: icon(ICON.close, 13), stop: '<i class="dot"></i>', todo: '' };
   for (const r of rows) {
     const row = el('div', 'jobstep ' + r.state);
     const slow = r.state === 'now' && r.secs > JOB_SLOW;
     if (slow) row.classList.add('slow');
-    row.append(el('span', 'jobicon', ICON[r.state]),
+    // what is not known in the user's language is only in the tooltip; what
+    // says the same as the step is not said twice
+    const more = said(r.hint);
+    if (r.hint) row.title = more || r.hint;
+    row.append(el('span', 'jobicon', mark[r.state]),
                el('span', 'joblabel', esc(r.label)
-                 + (r.hint && r.state !== 'todo'
-                    ? `<span class="tiny dim"> · ${esc(r.hint)}</span>` : '')),
+                 + (more && r.state !== 'done' && more.toLowerCase() !== r.label.toLowerCase()
+                    ? `<span class="tiny dim"> · ${esc(more)}</span>` : '')),
                el('span', 'jobtime tiny', r.secs == null ? '' : fmtSecs(r.secs)));
-    box.append(row);
+    list.append(row);
   }
   const cur = rows.find(r => r.state === 'now');
   if (cur && cur.secs > JOB_SLOW) {
@@ -527,9 +543,11 @@ function paintJobSteps(box, d, opts) {
       esc(t('This step is taking longer than usual. If the game is sitting on a menu, Stop and try again.'))));
   }
   if (d.phase === 'failed') {
-    box.append(el('div', 'jobnote bad', esc(d.fault || t('It stopped without saying why.'))));
+    const why = said(d.fault), n = el('div', 'jobnote bad', esc(why || t(d.fault ? 'It could not go on. The log has the detail.' : 'It stopped without saying why.')));
+    if (d.fault) n.title = d.fault;
+    box.append(n);
   } else if (d.phase === 'launched') {
-    box.append(el('div', 'jobnote ok', esc(d.hint || t('Done'))));
+    box.append(el('div', 'jobnote ok', esc(said(d.hint) || t('Done'))));
   } else if (d.phase === 'cancelled') {
     box.append(el('div', 'jobnote', t('Stopped.')));
   }

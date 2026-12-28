@@ -164,7 +164,8 @@ const launches = {
 /* ---- dialogs ---- */
 const topVeil = () => [...document.querySelectorAll('.pk-veil')].pop() || null;
 /* A box over the page: closes with Esc, its cross or a click outside, keeps
-   the focus inside and gives it back. head: more nodes for its title bar. */
+   the focus inside and gives it back. head: more nodes for its title bar.
+   onEscape: true if Esc closed something inside instead. */
 function openDialog(title, opts) {
   opts = opts || {};
   closeMenu();
@@ -198,7 +199,7 @@ function openDialog(title, opts) {
       if (e.target.matches && e.target.matches('.view-name')) return;
       e.preventDefault();
       e.stopPropagation();
-      close();
+      if (!(opts.onEscape && opts.onEscape())) close();
     } else if (e.key === 'Tab') {
       const all = [...box.querySelectorAll('button, input, select, textarea, a[href], [tabindex="0"]')].filter(n => !n.disabled && n.tabIndex >= 0 && n.offsetParent);
       const a = document.activeElement, to = e.shiftKey ? all[all.length - 1] : all[0];
@@ -360,7 +361,7 @@ function libraryView(host, cfg) {
   left.append(head, lv, none);
   if (cfg.note) left.append(cfg.note);
 
-  let rows = [], order = [], height = 0, shown = new Map(), byId = new Map(), frame = 0;
+  let onlyMods = false, rows = [], order = [], height = 0, shown = new Map(), byId = new Map(), frame = 0;
   const full = () => [...st.terms, st.text].join(' ').trim();
   const sort = () => cfg.sorts.find(s => s.id === st.sort) || cfg.sorts[0];
 
@@ -385,6 +386,7 @@ function libraryView(host, cfg) {
     const all = cfg.items();
     const s = sort();
     order = all.filter(Query.matcher(full(), cfg.schema, cfg.get, cfg.plain)).sort(compare(s));
+    onlyMods = order.length > 0 && order.every(x => cfg.get(x, 'mod'));
     rows = [];
     byId = new Map();
     let y = 0, g = null, gr = null;
@@ -433,6 +435,8 @@ function libraryView(host, cfg) {
     const kv = n.querySelector('.kv');
     kv.textContent = val == null ? t('no data') : val;
     kv.classList.toggle('no', val == null);
+    // (not when the list is of mods and nothing else)
+    n.querySelector('.md').textContent = cfg.get(item, 'mod') && !onlyMods ? t('mod') : '';
     const issue = cfg.issue && cfg.issue(item);
     const nm = n.querySelector('.nm');
     const label = cfg.rowName ? cfg.rowName(item, !!s.group) : esc(cfg.name(item));
@@ -461,7 +465,7 @@ function libraryView(host, cfg) {
     n.setAttribute('aria-setsize', order.length);
     n.setAttribute('aria-posinset', r.n + 1);
     n.style.top = r.top + 'px';
-    n.innerHTML = `<span class="th">${icon(cfg.icon, 22)}</span><span class="nm"></span><span class="kv"></span>`;
+    n.innerHTML = `<span class="th">${icon(cfg.icon, 22)}</span><span class="nm"></span><span class="md"></span><span class="kv"></span>`;
     const url = cfg.thumb(r.item);
     if (url) {
       const img = el('img');
@@ -546,11 +550,13 @@ function libraryView(host, cfg) {
   }
 
   const current = () => cfg.items().find(x => cfg.key(x) === st.sel) || null;
-  let detailFor = '', owed = false;
+  let detailFor = '', owed = false, blank = false;
   function drawDetail() {
     if (cfg.pick) return;
     owed = false;
-    const item = current();
+    // nothing in the list, nothing beside it
+    blank = !order.length;
+    const item = blank ? null : current();
     if (detailFor !== st.sel) right.scrollTop = 0;
     detailFor = st.sel;
     right.innerHTML = '';
@@ -617,6 +623,7 @@ function libraryView(host, cfg) {
     lv.scrollTop = 0;
     build();
     if (!byId.has(st.sel) && order.length) select(cfg.key(order[0]));
+    if (blank !== !order.length) drawDetail();
   }
   function setQuery(q, view) {
     st.terms = [];
@@ -646,14 +653,34 @@ function libraryView(host, cfg) {
     else if (e.key === 'Escape') { e.preventDefault(); if (full()) setQuery(''); else input.blur(); }
   };
 
+  /* True if it was open. */
+  function closeSide() {
+    const side = root.querySelector(':scope > .lib-side');
+    if (!side) return false;
+    const had = side.contains(document.activeElement);
+    side.remove();
+    root.classList.remove('with-side');
+    panelBtn.setAttribute('aria-expanded', 'false');
+    panelBtn.classList.remove('on');
+    if (had) panelBtn.focus({ preventScroll: true });
+    return true;
+  }
   panelBtn.setAttribute('aria-haspopup', 'dialog');
   panelBtn.onclick = () => {
+    if (closeSide()) return;
     if (panelBtn.getAttribute('aria-expanded') === 'true') { closeMenu(); return; }
-    const box = el('div', 'menu panel');
+    const box = el('div', cfg.pick ? 'lib-side' : 'menu panel');
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', t('Filter'));
     cfg.panel(box, self);
-    openFloat(panelBtn, box, { right: true });
+    // in a dialog it goes beside the list: over it, one filters blind
+    if (cfg.pick) {
+      closeMenu();
+      root.append(box);
+      root.classList.add('with-side');
+      panelBtn.setAttribute('aria-expanded', 'true');
+      panelBtn.classList.add('on');
+    } else openFloat(panelBtn, box, { right: true });
     const f = box.querySelector('select, input, button');
     if (f) f.focus({ preventScroll: true });
   };
@@ -792,7 +819,7 @@ function libraryView(host, cfg) {
   }
 
   const self = {
-    root, off, paintViews, select, setQuery, addTerm, hasTerm, termOf, toggleFav, current, drawDetail, freshDetail, query: full, visible: () => order, input, picking: !!cfg.pick,
+    root, off, closeSide, paintViews, select, setQuery, addTerm, hasTerm, termOf, toggleFav, current, drawDetail, freshDetail, query: full, visible: () => order, input, picking: !!cfg.pick,
     /* One object changed: its row, the views' counts and its detail's star. */
     touch(item) {
       refill();
@@ -814,7 +841,7 @@ function libraryView(host, cfg) {
       paint();
       paintViews();
       if (!st.sel || (!byId.has(st.sel) && !current())) { if (order.length) select(cfg.key(order[0]), true); }
-      else if (detailToo) freshDetail();
+      else if (detailToo || blank !== !order.length) freshDetail();
     },
   };
   host.append(root);
@@ -929,7 +956,7 @@ function openPicker(title, cfg) {
   const st = libState(cfg.id);
   Object.assign(st, { text: '', top: 0, sel: cfg.now || '' });
   const tabs = el('div', 'pk-tabs');
-  const dlg = openDialog(title, { cls: 'pk-list', head: [tabs], pad: false, onClose: () => view && view.off() });
+  const dlg = openDialog(title, { cls: 'pk-list', head: [tabs], pad: false, onClose: () => view && view.off(), onEscape: () => !!view && view.closeSide() });
   const luck = el('button', null, icon(ICON.dice, 15) + `<span>${esc(t('Random'))}</span>`);
   luck.title = t('Any of the ones in the list');
   let view = null;
