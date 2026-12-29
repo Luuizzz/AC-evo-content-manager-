@@ -1,3 +1,3 @@
-ACECM Dev 2.2.3, compilado de la rama cm2 (519d922). GPL-3.0; el codigo fuente esta en esa rama.
+ACECM Dev 2.3.0, compilado de la rama cm2 (79e0388). GPL-3.0; el codigo fuente esta en esa rama.
 
-SHA-256: de8878271a8f77d0958689f3d76e256d68250bd757a32a57f576264ff3782029
+SHA-256: 42c5da5ca76c71be7132426ca6d41ed5d1497c87922320853b2aba75c70fed18
