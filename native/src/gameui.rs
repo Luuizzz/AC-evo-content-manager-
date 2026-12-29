@@ -10,7 +10,8 @@
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use serde_json::{json, Value};
@@ -113,6 +114,92 @@ fn recv_json(s: &mut TcpStream) -> std::io::Result<Value> {
     serde_json::from_slice(&f).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
 }
 
+// ------------------------------------------------- never hang up too early --
+// ⚠ When a connection closes, the game throws away the channel its answers go
+// out on, and only then tells the questions still waiting for a promise that
+// they failed - on that channel: it crashes (v8.dll or
+// cohtml.WindowsDesktop.dll, out of its web server). While a session loads an
+// answer can take many seconds. So a question may come to nothing for us, but
+// its connection stays open until the game has said its piece; and nothing
+// waits for a promise that has none (see `waits`).
+static OWED: AtomicUsize = AtomicUsize::new(0);
+
+/// A connection with a question on it.
+struct Asked {
+    s: TcpStream,
+    /// Number of the question not answered yet (0: none).
+    owed: u8,
+}
+
+impl Asked {
+    fn ask(&mut self, id: u8, method: &str, params: Value) -> std::io::Result<()> {
+        if self.owed == 0 {
+            OWED.fetch_add(1, Ordering::SeqCst);
+        }
+        self.owed = id;
+        send_raw(&mut self.s, 0x1, message(id, method, &params).as_bytes())
+    }
+
+    fn answered(&mut self) {
+        if std::mem::take(&mut self.owed) != 0 {
+            OWED.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        let id = std::mem::take(&mut self.owed);
+        if id == 0 {
+            return;
+        }
+        let done = || { OWED.fetch_sub(1, Ordering::SeqCst); };
+        let Ok(s) = self.s.try_clone() else { return done() };
+        std::thread::spawn(move || {
+            hear_out(s, id);
+            done();
+        });
+    }
+}
+
+/// Read until the answer to this question is there or the game hangs up. (By
+/// the letters, not by the frames: a time-out may have stopped us in the
+/// middle of one.)
+fn hear_out(mut s: TcpStream, id: u8) {
+    let ends = [format!("{{\"id\":{id},\"result\""), format!("{{\"id\":{id},\"error\"")];
+    s.set_read_timeout(None).ok();
+    let (mut have, mut buf) = (Vec::new(), [0u8; 4096]);
+    loop {
+        match s.read(&mut buf) {
+            Ok(0) => return,
+            Ok(n) => {
+                have.extend_from_slice(&buf[..n]);
+                if ends.iter().any(|e| have.windows(e.len()).any(|w| w == e.as_bytes())) {
+                    return;
+                }
+                let keep = have.len().saturating_sub(64);
+                have.drain(..keep);
+            }
+            Err(_) => return,
+        }
+    }
+}
+
+/// Does this script come to a promise? Only then the answer waits for one: the
+/// game settles promises when it draws the page, not while a session loads.
+/// (What `ask` tells has a promise in it but does not come to one.)
+fn waits(expr: &str) -> bool {
+    !expr.contains("window.__acecm_") && (expr.contains("async ") || expr.contains("async(") || expr.contains("Promise"))
+}
+
+/// Before ACECM closes: let the game finish answering, for so long at most.
+pub fn settle(most: Duration) {
+    let t = Instant::now();
+    while OWED.load(Ordering::SeqCst) > 0 && t.elapsed() < most && listening() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 enum EvalErr {
     Io(String),
     Other(String),
@@ -122,10 +209,13 @@ enum EvalErr {
 /// of 26 cars; one of 16, 7.9 KB, went through).
 const MOST: usize = 7800;
 
-fn message(expr: &str, user_gesture: bool, ctx: &Value) -> String {
-    let params = json!({"expression": expr, "returnByValue": true, "awaitPromise": true,
-                        "userGesture": user_gesture, "contextId": ctx});
-    json!({"id": 2, "method": "Runtime.evaluate", "params": params}).to_string()
+fn question(expr: &str, user_gesture: bool, ctx: &Value) -> Value {
+    json!({"expression": expr, "returnByValue": true, "awaitPromise": waits(expr),
+           "userGesture": user_gesture, "contextId": ctx})
+}
+
+fn message(id: u8, method: &str, params: &Value) -> String {
+    json!({"id": id, "method": method, "params": params}).to_string()
 }
 
 /// A script without its comments and indentation.
@@ -155,16 +245,16 @@ fn asking(js: &str, n: u64) -> String {
         function(r){{a.r=String(r);a.s='ok'}},function(e){{a.r=String(e&&(e.message||e.response)||e);a.s='bad'}});return 'asked'}})()", squeeze(js))
 }
 
-fn evaluate_once(expr: &str, page: &str, timeout: f64, user_gesture: bool) -> Result<Option<Value>, EvalErr> {
+fn evaluate_once(at: SocketAddr, expr: &str, page: &str, timeout: f64, user_gesture: bool) -> Result<Option<Value>, EvalErr> {
     let io = |e: std::io::Error| EvalErr::Io(e.to_string());
     let to = Duration::from_secs_f64(timeout);
-    let mut s = TcpStream::connect_timeout(&addr(), to).map_err(io)?;
+    let mut s = TcpStream::connect_timeout(&at, to).map_err(io)?;
     s.set_read_timeout(Some(to)).ok();
     s.set_write_timeout(Some(to)).ok();
     let mut k = [0u8; 16];
     let _ = getrandom::fill(&mut k);
     let key = base64::engine::general_purpose::STANDARD.encode(k);
-    let p = port();
+    let p = at.port();
     s.write_all(format!("GET /devtools/page/{page} HTTP/1.1\r\nHost: {HOST}:{p}\r\n\
         Upgrade: websocket\r\nConnection: Upgrade\r\n\
         Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").as_bytes()).map_err(io)?;
@@ -187,11 +277,12 @@ fn evaluate_once(expr: &str, page: &str, timeout: f64, user_gesture: bool) -> Re
     if !first.contains("101") {
         return Err(EvalErr::Io(format!("upgrade failed: {first}")));
     }
-    send_raw(&mut s, 0x1, json!({"id": 1, "method": "Runtime.enable"}).to_string().as_bytes()).map_err(io)?;
-    s.set_read_timeout(Some(Duration::from_secs(4))).ok();
+    let mut q = Asked { s, owed: 0 };
+    q.ask(1, "Runtime.enable", json!({})).map_err(io)?;
+    q.s.set_read_timeout(Some(Duration::from_secs(4))).ok();
     let mut ctx = None;
     while ctx.is_none() {
-        match recv_json(&mut s) {
+        match recv_json(&mut q.s) {
             Ok(m) => {
                 if m.get("method").and_then(|v| v.as_str()) == Some("Runtime.executionContextCreated") {
                     ctx = m.pointer("/params/context/id").cloned();
@@ -201,17 +292,19 @@ fn evaluate_once(expr: &str, page: &str, timeout: f64, user_gesture: bool) -> Re
         }
     }
     let Some(ctx) = ctx else { return Ok(None) };
-    s.set_read_timeout(Some(to)).ok();
-    let msg = message(expr, user_gesture, &ctx);
-    if msg.len() > MOST {
-        return Err(EvalErr::Other(format!("too long for the game's inspector: {} bytes", msg.len())));
+    q.s.set_read_timeout(Some(to)).ok();
+    let params = question(expr, user_gesture, &ctx);
+    let size = message(2, "Runtime.evaluate", &params).len();
+    if size > MOST {
+        return Err(EvalErr::Other(format!("too long for the game's inspector: {size} bytes")));
     }
-    send_raw(&mut s, 0x1, msg.as_bytes()).map_err(io)?;
+    q.ask(2, "Runtime.evaluate", params).map_err(io)?;
     loop {
-        let m = recv_json(&mut s).map_err(|e| {
+        let m = recv_json(&mut q.s).map_err(|e| {
             if e.kind() == std::io::ErrorKind::InvalidData { EvalErr::Other(e.to_string()) } else { io(e) }
         })?;
         if m.get("id").and_then(|v| v.as_i64()) == Some(2) {
+            q.answered();
             return Ok(Some(m));
         }
     }
@@ -220,7 +313,7 @@ fn evaluate_once(expr: &str, page: &str, timeout: f64, user_gesture: bool) -> Re
 pub fn evaluate(expr: &str, page: &str, timeout: f64, attempts: u32, user_gesture: bool) -> Result<Value, String> {
     let mut last: Option<String> = None;
     for _ in 0..attempts {
-        match evaluate_once(expr, page, timeout, user_gesture) {
+        match evaluate_once(addr(), expr, page, timeout, user_gesture) {
             Ok(Some(r)) => return Ok(r),
             Ok(None) => {}
             Err(EvalErr::Io(e)) => {
@@ -520,15 +613,18 @@ pub fn press_start() -> Result<Value, String> {
     run(js::START, &menu_page(), 8.0, 2, true)
 }
 
-pub fn current_car_name() -> String {
-    run("(window.CurrentCar && CurrentCar.model && (CurrentCar.model.name||'')) || ''", &menu_page(), 2.0, 1, false)
-        .ok().and_then(|r| ok_str(&r)).unwrap_or_default()
+/// The game's current car: its model and its trim ("" = not told).
+pub fn current_car() -> (String, String) {
+    let r = run("(function(){var m = window.CurrentCar && CurrentCar.model; return m ? (m.name||'') + '|' + ((m.configuration && m.configuration.name)||'') : ''})()", &menu_page(), 2.0, 1, false)
+        .ok().and_then(|r| ok_str(&r)).unwrap_or_default();
+    let (model, trim) = r.split_once('|').unwrap_or((&r, ""));
+    (model.into(), trim.into())
 }
 
-/// Make this the current car: model + mechanical trim + visual preset.
-pub fn select_car(model: &str, preset: &str, mech: &str, visual: &str) -> Result<Value, String> {
-    let visual = if visual.is_empty() { preset } else { visual };
-    let want = json!({"model": model, "preset": preset, "mech": mech, "visual": visual});
+/// Make this the current car: its model and its trim (the name of its
+/// mechanical preset).
+pub fn select_car(model: &str, trim: &str) -> Result<Value, String> {
+    let want = json!({"model": model, "mech": trim});
     ask(js::SELECT, &want, 30.0)
 }
 
@@ -754,13 +850,13 @@ mod tests {
     fn every_order_fits_the_inspector() {
         let ctx = json!(123456);
         for js in [js::GRID, js::SELECT, js::SET_TRACK, js::CONDITIONS] {
-            let m = message(&asking(js, 1_000_000), false, &ctx);
+            let m = message(2, "Runtime.evaluate", &question(&asking(js, 1_000_000), false, &ctx));
             assert!(m.len() < MOST, "{} bytes", m.len());
             assert!(!m.contains("/*"));
         }
         let want = json!({"places": vec!["ks_\"ñ_a_car_with_quite_a_long_name_12345"; 200]});
         let p = pieces(&want);
-        assert!(p.len() > 3 && p.iter().all(|x| message(x, false, &ctx).len() < MOST));
+        assert!(p.len() > 3 && p.iter().all(|x| message(2, "Runtime.evaluate", &question(x, false, &ctx)).len() < MOST));
         let all: String = p.iter().enumerate().map(|(n, x)| {
             let x = x.trim_end_matches(";1");
             let x = if n == 0 { x.trim_start_matches("window.__acecm_in=[").trim_end_matches(']') } else { x.split_once("]=").unwrap().1 };
@@ -768,5 +864,61 @@ mod tests {
         }).collect();
         assert_eq!(serde_json::from_str::<Value>(&all).unwrap(), want);
         assert_eq!(squeeze("(function(){\n  /* a\n b */\n  return 1; /* c */\n\n})"), "(function(){\nreturn 1;\n})");
+    }
+
+    /// A game that answers this late; it tells whether we were still there.
+    fn late_game(late: Duration) -> (SocketAddr, std::thread::JoinHandle<bool>) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = l.local_addr().unwrap();
+        (at, std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                let mut b = [0u8; 1];
+                s.read_exact(&mut b).unwrap();
+                head.push(b[0]);
+            }
+            s.write_all(b"HTTP/1.1 101 Switching Protocols\r\n\r\n").unwrap();
+            // (not masked, like the game's)
+            let say = |s: &mut TcpStream, t: &str| { let _ = s.write_all(&[&[0x81, t.len() as u8], t.as_bytes()].concat()); };
+            recv_frame(&mut s).unwrap();
+            say(&mut s, r#"{"method":"Runtime.executionContextCreated","params":{"context":{"id":1}}}"#);
+            say(&mut s, r#"{"id":1,"result":{}}"#);
+            recv_frame(&mut s).unwrap();
+            std::thread::sleep(late);
+            s.set_read_timeout(Some(Duration::from_millis(1))).unwrap();
+            let there = matches!(s.read(&mut [0u8; 1]), Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut));
+            say(&mut s, r#"{"id":2,"result":{"result":{"type":"string","value":"here"}}}"#);
+            // answered: now we do hang up
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            there && matches!(s.read(&mut [0u8; 1]), Ok(0))
+        }))
+    }
+
+    #[test]
+    fn no_hanging_up_before_the_answer() {
+        let (at, game) = late_game(Duration::from_millis(1200));
+        let t = Instant::now();
+        assert!(evaluate_once(at, "1", "0", 0.3, false).is_err());
+        assert!(t.elapsed() < Duration::from_millis(1000), "we do not wait for it ourselves");
+        assert!(game.join().unwrap());
+
+        let (at, game) = late_game(Duration::ZERO);
+        let Ok(Some(m)) = evaluate_once(at, "1", "0", 5.0, false) else { panic!("no answer") };
+        assert_eq!(js_value(&m)["value"], "here");
+        assert!(game.join().unwrap());
+    }
+    #[test]
+    fn only_a_promise_is_waited_for() {
+        for e in [js::BOOT, js::WHERE, js::QUIT, js::JOIN_DIRECT] {
+            assert!(!waits(e));
+        }
+        for e in [js::START, js::CURRENT_TRACK] {
+            assert!(waits(e));
+        }
+        // (these leave their answer in the page)
+        for e in [js::GRID, js::SELECT, js::SET_TRACK, js::CONDITIONS] {
+            assert!(!waits(&asking(e, 1)));
+        }
     }
 }
