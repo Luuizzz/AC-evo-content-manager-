@@ -2392,7 +2392,10 @@ fn place_grid(pick: &Map<String, Value>, want: GridWant) -> Result<Result<(), St
     };
     logs::info(format!("drive grid: {got}"));
     if !truthy(got.get("ok")) {
-        return Ok(Err(format!("the game did not take your grid: {}", err_of(&got, "no answer"))));
+        // (what the system says of a dead connection helps no one)
+        let why = err_of(&got, "no answer");
+        let why = if why.contains("os error") { "no answer".to_string() } else { why };
+        return Ok(Err(format!("the game did not take your grid: {why}. ⚠ Do not press Start in the game, it would close: press Drive again")));
     }
     job_put("grid", got);
     Ok(Ok(()))
@@ -2510,12 +2513,10 @@ fn enter_and_start(pick: &Map<String, Value>) -> Result<Value, Cancelled> {
     if let Some(want) = grid_wanted(pick) {
         set(json!({"phase": "setting_conditions", "hint": if grid_mode(pick) == "custom" { "setting your grid" } else { "choosing the opponents" }}));
         if let Err(e) = place_grid(pick, want)? {
-            // (the cars asked for one by one are never swapped for others;
-            // else the game may choose: the filters are wide open)
-            if grid_mode(pick) == "custom" {
-                return Ok(json!({"ok": false, "error": e, "no_start": true}));
-            }
-            logs::warn(format!("drive: {e}; the game chooses the opponents"));
+            // ⚠ never left to the game, whatever its filters: it narrows them
+            // again at the start
+            logs::warn(format!("drive: {e}; left without opponents: {}", gameui::drop_grid()));
+            return Ok(json!({"ok": false, "error": e, "no_start": true}));
         }
     }
     set(json!({"phase": "starting_session", "hint": "starting the session"}));

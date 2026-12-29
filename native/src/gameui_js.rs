@@ -108,6 +108,23 @@ pub const BACK_TO_PIT: &str = r###"
 })()
 "###;
 
+/// ⚠ With opponents and no grid the game closes (a division by zero, 0.10.2)
+/// when it finds none of the car's class and level.
+pub const DROP_GRID: &str = r###"
+(function(){
+  var out = [];
+  try {
+    var cur = GAMEMODESELECTION.Current, s = cur.sessions[0];
+    s.num_opponents = 0;
+    var p = GAMEMODESELECTION.save(cur.mode, cur.sessions, cur.type);
+    if (p && p.catch) p.catch(function(){});
+    out.push('empty');
+  } catch (e) { out.push('error:' + String((e && (e.message || e)) || e)); }
+  try { ksUI.goTo('menu.html', 'main/main'); out.push('home'); } catch (e) {}
+  return out.join(' ');
+})()
+"###;
+
 /// The Drive of the pit menu. ⚠ Not while the game is still loading cars, or
 /// says that its button is off.
 pub const GO_OUT: &str = r###"

@@ -118,6 +118,43 @@ enum EvalErr {
     Other(String),
 }
 
+/// ⚠ The game never answers a message of about 8 KB or more (seen with a grid
+/// of 26 cars; one of 16, 7.9 KB, went through).
+const MOST: usize = 7800;
+
+fn message(expr: &str, user_gesture: bool, ctx: &Value) -> String {
+    let params = json!({"expression": expr, "returnByValue": true, "awaitPromise": true,
+                        "userGesture": user_gesture, "contextId": ctx});
+    json!({"id": 2, "method": "Runtime.evaluate", "params": params}).to_string()
+}
+
+/// A script without its comments and indentation.
+fn squeeze(js: &str) -> String {
+    let (mut out, mut rest) = (String::with_capacity(js.len()), js);
+    while let Some(i) = rest.find("/*") {
+        out.push_str(&rest[..i]);
+        rest = rest[i..].find("*/").map_or("", |e| &rest[i + e + 2..]);
+    }
+    out.push_str(rest);
+    out.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
+}
+
+/// What a script is told, in messages the inspector takes: left in the page
+/// piece by piece, for the script to put together.
+fn pieces(want: &Value) -> Vec<String> {
+    let all: Vec<char> = want.to_string().chars().collect();
+    all.chunks(1500).enumerate().map(|(n, c)| {
+        let c = json!(c.iter().collect::<String>());
+        if n == 0 { format!("window.__acecm_in=[{c}];1") } else { format!("window.__acecm_in[{n}]={c};1") }
+    }).collect()
+}
+
+/// The start of a script that `ask` waits for.
+fn asking(js: &str, n: u64) -> String {
+    format!("(function(){{var a=window.__acecm_ask={{n:{n},s:'wait',r:''}};({})(JSON.parse(window.__acecm_in.join(''))).then(\
+        function(r){{a.r=String(r);a.s='ok'}},function(e){{a.r=String(e&&(e.message||e.response)||e);a.s='bad'}});return 'asked'}})()", squeeze(js))
+}
+
 fn evaluate_once(expr: &str, page: &str, timeout: f64, user_gesture: bool) -> Result<Option<Value>, EvalErr> {
     let io = |e: std::io::Error| EvalErr::Io(e.to_string());
     let to = Duration::from_secs_f64(timeout);
@@ -165,9 +202,11 @@ fn evaluate_once(expr: &str, page: &str, timeout: f64, user_gesture: bool) -> Re
     }
     let Some(ctx) = ctx else { return Ok(None) };
     s.set_read_timeout(Some(to)).ok();
-    let params = json!({"expression": expr, "returnByValue": true, "awaitPromise": true,
-                        "userGesture": user_gesture, "contextId": ctx});
-    send_raw(&mut s, 0x1, json!({"id": 2, "method": "Runtime.evaluate", "params": params}).to_string().as_bytes()).map_err(io)?;
+    let msg = message(expr, user_gesture, &ctx);
+    if msg.len() > MOST {
+        return Err(EvalErr::Other(format!("too long for the game's inspector: {} bytes", msg.len())));
+    }
+    send_raw(&mut s, 0x1, msg.as_bytes()).map_err(io)?;
     loop {
         let m = recv_json(&mut s).map_err(|e| {
             if e.kind() == std::io::ErrorKind::InvalidData { EvalErr::Other(e.to_string()) } else { io(e) }
@@ -233,15 +272,15 @@ fn run(expr: &str, page: &str, timeout: f64, attempts: u32, gesture: bool) -> Re
 /// gives an empty answer when the page changes under it (Single Player just
 /// opened) or drops the wait. Its answer is left in the page and asked for;
 /// a page that no longer knows of it is told again.
-fn ask(call: &str, timeout: f64) -> Result<Value, String> {
+fn ask(js: &str, want: &Value, timeout: f64) -> Result<Value, String> {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let end = std::time::Instant::now() + Duration::from_secs_f64(timeout);
     let mut last = String::from("no answer");
     for _ in 0..4 {
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let start = format!("(function(){{var a=window.__acecm_ask={{n:{n},s:'wait',r:''}};{call}.then(\
-            function(r){{a.r=String(r);a.s='ok'}},function(e){{a.r=String(e&&(e.message||e.response)||e);a.s='bad'}});return 'asked'}})()");
-        match run(&start, &menu_page(), 6.0, 1, false) {
+        let page = menu_page();
+        let told = pieces(want).iter().try_for_each(|p| run(p, &page, 6.0, 1, false).map(|_| ()));
+        match told.and_then(|_| run(&asking(js, n), &page, 6.0, 1, false)) {
             Ok(v) if ok_str(&v).as_deref() == Some("asked") => {}
             Ok(v) => last = v.get("error").and_then(|e| e.as_str()).unwrap_or("no answer").to_string(),
             Err(e) => last = e,
@@ -490,13 +529,13 @@ pub fn current_car_name() -> String {
 pub fn select_car(model: &str, preset: &str, mech: &str, visual: &str) -> Result<Value, String> {
     let visual = if visual.is_empty() { preset } else { visual };
     let want = json!({"model": model, "preset": preset, "mech": mech, "visual": visual});
-    ask(&format!("({})({})", js::SELECT, want), 30.0)
+    ask(js::SELECT, &want, 30.0)
 }
 
 /// Make this the selected track on the Single Player page.
 pub fn select_track(name: &str, layout: &str, event_name: &str, track_length: i64) -> Result<Value, String> {
     let want = json!({"name": name, "layout": layout, "event_name": event_name, "track_length": track_length});
-    ask(&format!("({})({})", js::SET_TRACK, want), 30.0)
+    ask(js::SET_TRACK, &want, 30.0)
 }
 
 fn pint(p: &Value, k: &str, fallback: i64) -> i64 {
@@ -560,18 +599,24 @@ pub fn apply_conditions(pick: &Value, weather: &str, hour: i64, minute: i64) -> 
     } else {
         want["duration_min"] = json!(pint(pick, "duration_min", 90));
     }
-    ask(&format!("({})({})", js::CONDITIONS, want), 25.0)
+    ask(js::CONDITIONS, &want, 25.0)
 }
 
 /// The opponents car by car: {places: [model, ...], min_strength, ...}. The
 /// answer is JSON as text.
 pub fn set_grid(want: &Value) -> Result<Value, String> {
-    ask(&format!("({})({})", js::GRID, want), 45.0)
+    ask(js::GRID, want, 45.0)
 }
 
 /// "pitlane/main|coui://.../ingame.html" or similar.
 pub fn where_() -> String {
     run(js::WHERE, &menu_page(), 8.0, 2, false).ok().and_then(|r| ok_str(&r)).unwrap_or_default()
+}
+
+/// The grid did not get in: nobody else on it and back to the main menu, so
+/// that a Start pressed by hand does not close the game.
+pub fn drop_grid() -> String {
+    run(js::DROP_GRID, &menu_page(), 6.0, 1, false).ok().and_then(|r| ok_str(&r)).unwrap_or_default()
 }
 
 /// Press Drive in the pit menu: "sent", "wait:…", "at:<page>" or an error.
@@ -699,4 +744,29 @@ pub fn wake() {
 /// Put EVO in front (CDP steals focus; the game pauses occluded).
 pub fn focus_game() -> bool {
     win::focus()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_order_fits_the_inspector() {
+        let ctx = json!(123456);
+        for js in [js::GRID, js::SELECT, js::SET_TRACK, js::CONDITIONS] {
+            let m = message(&asking(js, 1_000_000), false, &ctx);
+            assert!(m.len() < MOST, "{} bytes", m.len());
+            assert!(!m.contains("/*"));
+        }
+        let want = json!({"places": vec!["ks_\"ñ_a_car_with_quite_a_long_name_12345"; 200]});
+        let p = pieces(&want);
+        assert!(p.len() > 3 && p.iter().all(|x| message(x, false, &ctx).len() < MOST));
+        let all: String = p.iter().enumerate().map(|(n, x)| {
+            let x = x.trim_end_matches(";1");
+            let x = if n == 0 { x.trim_start_matches("window.__acecm_in=[").trim_end_matches(']') } else { x.split_once("]=").unwrap().1 };
+            serde_json::from_str::<String>(x).unwrap()
+        }).collect();
+        assert_eq!(serde_json::from_str::<Value>(&all).unwrap(), want);
+        assert_eq!(squeeze("(function(){\n  /* a\n b */\n  return 1; /* c */\n\n})"), "(function(){\nreturn 1;\n})");
+    }
 }

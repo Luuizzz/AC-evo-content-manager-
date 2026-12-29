@@ -1470,7 +1470,7 @@ Object.assign(ES, {
   'your grid has no cars: add one, or let the game choose the opponents': 'Tu parrilla no tiene coches: añade alguno o deja que los elija el juego.',
   'setting your grid': 'colocando tu parrilla',
   'choosing the opponents': 'eligiendo a los rivales',
-  'the game did not take your grid: {why}': 'El juego no aceptó tu parrilla: {why}',
+  'the game did not take your grid: {why}. ⚠ Do not press Start in the game, it would close: press Drive again': 'El juego no aceptó tu parrilla: {why}. No pulses Start en el juego, se cerraría: vuelve a pulsar Conducir',
   'Where the mods are kept': 'Dónde se guardan los mods',
   '<b>{size}</b> of mods are on {disk}, beside the game. The game still finds them through a folder link.': '<b>{size}</b> de mods están en {disk}, junto al juego. El juego los sigue encontrando por un enlace de carpeta.',
   '<b>{size}</b> of mods are on {disk}, and the game is on {game}. The game only looks in its saves folder; ACECM can keep the files beside the game and leave a folder link there.': '<b>{size}</b> de mods están en {disk} y el juego está en {game}. El juego solo los busca en su carpeta de partidas guardadas. ACECM puede pasarlos junto al juego y dejar ahí un enlace de carpeta.',
