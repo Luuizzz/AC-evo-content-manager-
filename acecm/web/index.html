@@ -68,6 +68,8 @@ window.addEventListener('error', function (e) {
      modules: the pages call each other and the router rebinds them by
      name). ORDER MATTERS only in that 15-nav.js, which boots the app,
      comes last. -->
+<script>const uiCatalogs = Object.create(null);</script>
+<!-- locale -->
 <script src="/js/00-i18n.js"></script>
 <script src="/js/00b-es.js"></script>
 <script src="/js/01-core.js"></script>

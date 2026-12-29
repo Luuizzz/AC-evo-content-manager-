@@ -8,8 +8,10 @@ use crate::paths;
 pub fn defaults() -> Map<String, Value> {
     let v = json!({
         "ui_theme": "",
-        // the UI's language: auto (as Windows), es, en
+        // the UI's language: auto (as Windows), es, en or one of locales/
         "ui_lang": "auto",
+        // the file of locales/ that goes with the page (en: none)
+        "ui_language": "en",
         "direct_launch_refused": false,
         "remote_admin": false,
         "hud_mph": false,
@@ -50,6 +52,7 @@ pub fn defaults() -> Map<String, Value> {
         "direct_start": true,
         // press Drive in the pit menu as well
         "go_out": true,
+        "optiscaler": false,
         "live_cars": false,
         "upnp": true,
         "default_tcp_port": 9700,
@@ -140,6 +143,7 @@ pub fn public_cfg(cfg: &Map<String, Value>) -> Value {
     let set = !get_str(cfg, "update_token").is_empty();
     out.insert("update_token".into(), json!(""));
     out.insert("update_token_set".into(), json!(set));
+    out.insert("optiscaler_found".into(), json!(crate::launch::optiscaler_found()));
     if let Some(why) = problem() {
         out.insert("config_error".into(), json!(format!("{why} - ACECM is running on default settings and will not save over the file until it is fixed (or deleted)")));
     }
@@ -192,6 +196,21 @@ fn write(p: &std::path::Path, cfg: &Map<String, Value>) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn optiscaler_is_opt_in_and_preserves_direct_start() {
+        let dir = crate::safefs::test_dir().join(format!("optiscaler_{}", std::process::id()));
+        let p = dir.join("config.json");
+        save_at(&p, &json!({"direct_start": true})).unwrap();
+        assert_eq!(load_at(&p)["optiscaler"], false);
+        save_at(&p, &json!({"optiscaler": true})).unwrap();
+        assert_eq!(load_at(&p)["optiscaler"], true);
+        save_at(&p, &json!({"optiscaler": false})).unwrap();
+        assert_eq!(load_at(&p)["direct_start"], true);
+        assert_eq!(load_at(&p)["optiscaler"], false);
+        std::fs::remove_file(p).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
     /// ACECM_TEST_OLD_DATA=<a COPY of the ACECM folder of an earlier version>,
     /// with ACECM_ROOT the same and ACECM_DATA its data folder: what it holds
     /// is all there after this version has read it and saved to it.
@@ -240,6 +259,18 @@ mod tests {
         println!("overview: {} letters, convert used {}", crate::overview::overview().to_string().len(), crate::convert::used());
         println!("the game: {}", crate::startpatch::state());
         println!("repair: {}", crate::trackrepair::state());
+    }
+
+    #[test]
+    fn ui_language_survives_other_settings() {
+        let dir = crate::safefs::test_dir().join(format!("language_{}", std::process::id()));
+        let p = dir.join("config.json");
+        assert_eq!(load_at(&p)["ui_language"], "en");
+        save_at(&p, &json!({"ui_language": "ko"})).unwrap();
+        save_at(&p, &json!({"ui_theme": "blue"})).unwrap();
+        assert_eq!(load_at(&p)["ui_language"], "ko");
+        std::fs::remove_file(p).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

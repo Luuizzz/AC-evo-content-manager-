@@ -439,3 +439,7 @@ input::-webkit-calendar-picker-indicator[list],.tags input::-webkit-calendar-pic
 .go-out[hidden]{display:none}
 @media (max-width:900px){.gs-page{grid-template-columns:minmax(0,1fr)}.gs-nav{position:static;flex-flow:row wrap;margin-bottom:16px}.gs-row{grid-template-columns:minmax(0,1fr) 230px}}
 .key{margin-left:6px;color:var(--dim2);font:12px var(--mono)}
+.page>.card>.opti-tip{margin:-6px 0 12px 24px;color:var(--gold)}
+/* Korean (web/fonts): Segoe has no Hangul */
+@font-face{font-family:"Pretendard Variable";src:url("/fonts/PretendardVariable.woff2") format("woff2");font-weight:100 900;font-display:swap}
+:root:lang(ko){--ui:"Pretendard Variable","Malgun Gothic",sans-serif;--display:var(--ui);word-break:keep-all;overflow-wrap:anywhere}

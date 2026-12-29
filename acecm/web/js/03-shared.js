@@ -22,7 +22,7 @@ const SAID = [
   'ACECM thinks that server is running, but nothing is listening on 127.0.0.1:{port} — Stop it and Start & Join again',
   'Kunos\'s lobby shut your server down: port {port} (UDP and TCP) is not reachable from the internet. {more}',
   'the map could not be put into the game\'s list of maps: {why}', 'the map \'{name}\' is not installed any more. Pick another one',
-  '{why}. You are still in your session', '{why}. Press Drive again: it then starts the longer way',
+  '{why}. You are still in your session', '{why}. OptiScaler is in the game folder: turn on "I use OptiScaler" in Settings and try again', 'Steam launch failed: {why}', '{why}. Press Drive again: it then starts the longer way',
   'the game is up and your session is set — press Start in the menu to go (ACECM could not: {why})',
   'this server does not allow {car} - pick a car it permits and try again', 'the server refused: {why}', 'free roam did not start: {why}',
   '{name} is not in the game (yet) - is it still being built, or was it removed?',

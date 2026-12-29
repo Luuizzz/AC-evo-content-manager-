@@ -1,4 +1,4 @@
-/* ACECM UI - language. t('English text', {n: 3}) gives the text in the user's
+/* ACECM UI - language. t(English text, {n: 3}) gives the text in the user's
    language: the key IS the English text, so a missing entry still reads well.
    In a scope that has its own `t`, call tt(). */
 const ES = {
@@ -648,13 +648,46 @@ let langPref = 'auto';
 function systemLang() {
   return /^es\b/i.test(navigator.language || '') ? 'es' : 'en';
 }
+/* The languages of ACECM's own pages (web/locales), as far as this UI still
+   has their texts: what they do not know shows in English. English and Spanish
+   are ours and complete. */
+const CATALOGUES = {
+  de: 'Deutsch', fr: 'Français', it: 'Italiano', ja: '日本語', ko: '한국어', pl: 'Polski',
+  'pt-BR': 'Português (Brasil)', ru: 'Русский', tr: 'Türkçe', 'zh-CN': '简体中文', 'zh-TW': '繁體中文（台灣）',
+};
+const isLang = l => l === 'es' || l === 'en' || !!CATALOGUES[l];
 function langNow() { return langPref === 'auto' ? systemLang() : langPref; }
+/* Theirs number their places, {0}, where ours have names. */
+const placeNames = s => [...new Set([...s.matchAll(/\{(\w+)\}/g)].map(m => m[1]))];
+function fromCatalogue(lang, key) {
+  const c = uiCatalogs[lang];
+  if (!c) return undefined;
+  if (Object.hasOwn(c, key)) return c[key];
+  const names = placeNames(key);
+  const theirs = names.length ? key.replace(/\{(\w+)\}/g, (m, k) => `{${names.indexOf(k)}}`) : key;
+  return Object.hasOwn(c, theirs) ? c[theirs].replace(/\{(\d+)\}/g, (m, i) => `{${names[i]}}`) : undefined;
+}
+/* Resolves once the language's file is there. (The server puts the chosen one
+   into the page, so this is only for a change of language.) */
+function loadLang(lang) {
+  if (!CATALOGUES[lang] || uiCatalogs[lang]) return Promise.resolve(true);
+  return new Promise(done => {
+    const s = document.createElement('script');
+    s.src = `/locales/${lang}.js`;
+    s.onload = () => done(!!uiCatalogs[lang]);
+    s.onerror = () => done(false);
+    document.head.append(s);
+  });
+}
 function t(key, vars) {
   if (!key) return '';
   let s = key;
   if (langNow() === 'es') {
     if (ES[key] !== undefined) s = ES[key];
     else i18nMissing.add(key);
+  } else if (langNow() !== 'en') {
+    const text = fromCatalogue(langNow(), key);
+    if (text !== undefined) s = text;
   }
   return vars ? s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : vars[k])) : s;
 }
@@ -662,7 +695,7 @@ function t(key, vars) {
 const tt = t;
 function useLang(pref) {
   const was = langNow();
-  langPref = pref === 'es' || pref === 'en' ? pref : 'auto';
+  langPref = isLang(pref) ? pref : 'auto';
   document.documentElement.lang = langNow();
   // only a hint for the first paint of the next start: config holds the choice
   try { localStorage.setItem(LANG_KEY, langPref); } catch (e) { /* no storage */ }
@@ -672,7 +705,7 @@ try { langPref = localStorage.getItem(LANG_KEY) || 'auto'; } catch (e) { /* no s
 useLang(langPref);
 
 function fmtNum(n, digits) {
-  return Number(n).toLocaleString(langNow() === 'es' ? 'es' : 'en',
+  return Number(n).toLocaleString(langNow(),
     { maximumFractionDigits: digits || 0, minimumFractionDigits: digits || 0, useGrouping: 'always' });
 }
 function fmtAgo(iso) {

@@ -50,6 +50,8 @@ If you already have 1.0.21, its setup notes are in the
 5. **Convert**: pick an Assetto Corsa car or track from the grid and press Convert. It is checked and put in the game, ready to drive.
 6. **Track editor**: New map, draw a road, Test. Build puts it in the game.
 
+If EVO closes during startup with OptiScaler installed, try **Settings → Launch the game → I use OptiScaler**. On the next launch, ACECM asks Steam to start EVO with `-no_intro`. Drive uses the game menu to start your session, so the shortcut straight to the track is unavailable. When ACECM runs as administrator it uses the standard Steam link, which may still show the intro. Clearing the checkbox restores the usual launch behaviour. The checkbox leaves OptiScaler and its settings untouched.
+
 ## Features
 
 ### Drive
@@ -152,6 +154,7 @@ Leave **proxy** on unless you need a fully offline lobby.
 - **Game settings** — read, backup, export, and restore client settings files.
 - **Share** — other ACECM users can pull the cars and tracks a server needs. Hosts also offer a compressed copy of each: files identical to the game's own are not sent and are rebuilt from the joiner's game, so a converted car of ~580 MB downloads as ~45 MB. Every rebuilt file is checked against the host's checksums; if it cannot be rebuilt (a different game version), the normal files are downloaded instead.
 - **Logs** — ACECM and server output, with the noisy server time spam filtered.
+- **Languages**: English and 13 others, under **Settings → Language**. Corrections from native speakers are welcome: one file per language in `acecm/web/locales`, and `node tools/check_locales.mjs` lists what a language is missing.
 - **Updates** — from GitHub Releases, inside the app; each download is checked against the release signature and checksum before it replaces anything.
 
 ## Configuration

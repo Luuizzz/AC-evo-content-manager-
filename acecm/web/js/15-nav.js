@@ -474,12 +474,14 @@ $('#themebtn').onclick = () => {
 $('#brand').onclick = e => { e.preventDefault(); go('drive'); };
 
 /* The language is in config; what storage remembered only avoids a flash. */
-function setLang(pref) {
-  api('config', { ui_lang: pref });
+async function setLang(pref) {
+  if (!await loadLang(pref)) { toast(t('Could not load that language'), true); return false; }
+  api('config', { ui_lang: pref, ui_language: CATALOGUES[pref] ? pref : 'en' });
   if (useLang(pref)) { buildSections(); go(_wanted); }
+  return true;
 }
-api('config', null, { quiet: true }).then(c => {
-  if (c && c.ui_lang && useLang(c.ui_lang)) { buildSections(); go(_wanted); }
+api('config', null, { quiet: true }).then(async c => {
+  if (c && c.ui_lang && await loadLang(c.ui_lang) && useLang(c.ui_lang)) { buildSections(); go(_wanted); }
 });
 
 // the live feed first, so the first page subscribes to a running stream

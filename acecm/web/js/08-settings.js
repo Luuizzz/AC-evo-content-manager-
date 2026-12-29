@@ -22,13 +22,18 @@ async function settingsPage() {
   const look = el('div', 'card');
   look.append(el('h2', null, t('Look and language')));
   const lang = el('select');
-  [['auto', t('As in Windows')], ['es', 'Español'], ['en', 'English']].forEach(([v, lab]) => {
+  const langs = (box, all) => all.forEach(([v, lab]) => {
     const o = el('option', null, lab);
     o.value = v;
-    lang.append(o);
+    box.append(o);
   });
+  langs(lang, [['auto', t('As in Windows')], ['es', 'Español'], ['en', 'English']]);
+  const partly = el('optgroup');
+  partly.label = t('Partly translated, the rest in English');
+  langs(partly, Object.entries(CATALOGUES));
+  lang.append(partly);
   lang.value = langPref;
-  lang.onchange = () => setLang(lang.value);
+  lang.onchange = async () => { if (!await setLang(lang.value)) lang.value = langPref; };
   const opts = el('div', 'look');
   const field = (label, node, tag) => {
     const l = el(tag, 'f');
@@ -218,7 +223,7 @@ async function settingsPage() {
   const lnote = el('span', 'tiny dim');
   lbtn.onclick = async () => {
     if (!await ask(t('Open Assetto Corsa EVO now? No session is prepared: the game starts with what it had last.'), t('Open the game'))) return;
-    lbtn.disabled = true;
+    opti.disabled = lbtn.disabled = true;
     lnote.textContent = t('opening…');
     try {
       const r = await apiLong('game/launch', {}, 120000);
@@ -227,7 +232,7 @@ async function settingsPage() {
         : ((r && r.error) || t('Could not open the game'));
       if (!r || !r.ok) toast((r && r.error) || t('Could not open the game'), true);
     } finally {
-      lbtn.disabled = false;
+      opti.disabled = lbtn.disabled = false;
     }
   };
   lrow.append(lbtn, lnote);
@@ -326,7 +331,34 @@ async function settingsPage() {
   const dhint = el('div', 'tiny dim', t('A single player session you have driven before skips the garage, about 13 seconds sooner. In practice a known car and track are enough. A race keeps last time’s rivals.'));
   dhint.style.margin = '2px 0 10px';
   dlab.append(dbox, document.createTextNode(' ' + t('Straight onto the track when it is known')));
-  boot.append(dlab, dhint, lc);
+  boot.append(dlab, dhint);
+
+  const slab = el('label', 'ctl');
+  const opti = el('input');
+  opti.type = 'checkbox';
+  opti.id = 'use-optiscaler';
+  opti.checked = cfg.optiscaler === true;
+  const optiTip = el('div', 'tiny opti-tip', t('OptiScaler is in your game folder. If the game closes while it starts, turn this on.'));
+  const paintOpti = () => {
+    dbox.disabled = opti.checked;
+    optiTip.hidden = !cfg.optiscaler_found || opti.checked;
+  };
+  opti.onchange = async () => {
+    const on = opti.checked;
+    opti.disabled = lbtn.disabled = dbox.disabled = true;
+    const r = await api('config', { optiscaler: on });
+    if (!r || r.error || r.optiscaler !== on) {
+      opti.checked = !on;
+      toast((r && r.error) || t('Could not save'), true);
+    }
+    paintOpti();
+    opti.disabled = lbtn.disabled = false;
+  };
+  paintOpti();
+  const ohint = el('div', 'tiny dim', t('Starts EVO through Steam and skips the intro. Drive then goes through the game menu, so the track comes up a little later. Your OptiScaler files are not touched.'));
+  ohint.style.margin = '2px 0 10px';
+  slab.append(opti, document.createTextNode(' ' + t('I use OptiScaler')));
+  boot.append(slab, ohint, optiTip, lc);
 
   // ---- in-game HUD -------------------------------------------------------
   const hud = el('div', 'card');

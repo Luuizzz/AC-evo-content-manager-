@@ -1,5 +1,7 @@
 //! ACECM's core: everything the app does, as a library so the program and
 //! the dev tools in examples/ share one implementation.
+// (the defaults of config.rs are one long json!)
+#![recursion_limit = "256"]
 
 pub mod acemod;
 pub mod api;

@@ -156,7 +156,7 @@ const surprise = {
 function fmtWhen(iso) {
   const at = new Date(iso), day = fmtAgo(iso);
   if (isNaN(at) || (Date.now() - at > 2 * 86400000)) return day;
-  return `${day}, ${at.toLocaleTimeString(langNow() === 'es' ? 'es' : 'en', { hour: '2-digit', minute: '2-digit' })}`;
+  return `${day}, ${at.toLocaleTimeString(langNow(), { hour: '2-digit', minute: '2-digit' })}`;
 }
 
 /* The two lists of Drive. dr is the open Drive screen (driveScreen.now). */

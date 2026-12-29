@@ -365,8 +365,8 @@ async function convertPage() {
     else if (added > 1) toast(t('{n} queued', { n: added }));
   }
   // as Convert would send it, with this page's ticks
-  const asItem = c => T ? { track: c.folder, id: c.id, install: cbC.querySelector('input').checked }
-    : { car: c.folder, id: c.id, install_client: cbC.querySelector('input').checked, install_server: cbS.querySelector('input').checked,
+  const asItem = c => T ? { track: c.folder, name: c.name, id: c.id, install: cbC.querySelector('input').checked }
+    : { car: c.folder, name: c.name, id: c.id, install_client: cbC.querySelector('input').checked, install_server: cbS.querySelector('input').checked,
         upscale: cbU.querySelector('input').checked };
   function paintQueue(q) {
     queue = q || [];
@@ -383,9 +383,8 @@ async function convertPage() {
     const top = qlist.scrollTop;
     qlist.innerHTML = '';
     for (const i of queue) {
-      const c = ((i.kind === 'track') === T && all.find(x => x.folder === i.folder)) || {};
       const note = i.error || (i.warnings || []).join(' · ');
-      const row = el('div', '', '<div class="n"><b>' + esc(c.name || i.folder) + '</b><span class="tiny dim">' + esc(note || i.id) + '</span></div>'
+      const row = el('div', '', '<div class="n"><b>' + esc(i.name || i.folder) + '</b><span class="tiny dim">' + esc(note || i.id) + '</span></div>'
         + '<span class="s ' + esc(i.state) + '">' + esc(({ waiting: t('Waiting'), running: t('Converting…'), done: t('Ready') + ' · ' + Math.round(i.secs) + ' s', error: t('Failed'), cancelled: t('Stopped') })[i.state]) + '</span>');
       if (i.state === 'error' || i.state === 'cancelled') {
         const b = el('button', 'sm', t('Try again'));
@@ -395,6 +394,7 @@ async function convertPage() {
       if (i.state !== 'running') {
         const b = el('button', 'sm', '✕');
         b.title = t('Take it out of the queue');
+        b.setAttribute('aria-label', b.title);
         b.onclick = () => qdo({ op: 'remove', n: i.n });
         row.append(b);
       }
@@ -408,6 +408,7 @@ async function convertPage() {
     b.classList.toggle('in', on);
     b.textContent = on ? '✓' : '+';
     b.title = on ? t('In the queue') : t('Add to the queue');
+    b.setAttribute('aria-label', b.title);
   }
 
   // ---- setup (folded unless something is missing)
@@ -754,10 +755,11 @@ async function convertPage() {
   if (again) pick(again);
 
   // ---- actions
+  const nameOf = folder => (all.find(x => x.folder === folder) || {}).name || '';
   const picked = () => T
-    ? { track: cvPick, id: idIn.value.trim(), install: cbC.querySelector('input').checked,
+    ? { track: cvPick, name: nameOf(cvPick), id: idIn.value.trim(), install: cbC.querySelector('input').checked,
         source: tSource, replace: replaceIds, layouts: tSel && tSel.size < tAll.length ? [...tSel] : [] }
-    : { car: cvPick, id: idIn.value.trim(), replace: replaceIds,
+    : { car: cvPick, name: nameOf(cvPick), id: idIn.value.trim(), replace: replaceIds,
         install_client: cbC.querySelector('input').checked, install_server: cbS.querySelector('input').checked,
         upscale: cbU.querySelector('input').checked };
   later.onclick = () => { if (cvPick) enqueue([picked()]); else toast(T ? t('Pick a track first') : t('Pick a car first'), true); };
