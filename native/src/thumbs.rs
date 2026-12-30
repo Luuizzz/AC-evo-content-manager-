@@ -150,7 +150,18 @@ pub fn list_car(id: &str, preset: &str) -> Option<PathBuf> {
             return Some(plain);
         }
     }
-    None
+    any_look(&dir("cars"), &cid)
+}
+
+/// The newest picture of the model in any trim or livery. ⚠ A picture pass
+/// removes the plain one once it has drawn those, and a list that asks by model
+/// alone (the car cards, the grid, the history) was left without any.
+fn any_look(cars: &Path, id: &str) -> Option<PathBuf> {
+    let head = format!("{}@", safe(id));
+    std::fs::read_dir(cars).ok()?.flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(&head) && n.ends_with(".png") && !n.ends_with("@big.png")))
+        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+        .map(|e| e.path())
 }
 
 /// Folder id or the DISPLAY NAME some lists send ("Circuit Of The Americas").
@@ -925,4 +936,23 @@ pub fn car_for_request(id: &str, preset: &str, big: bool, make: bool, force: boo
         return render_car(&cid, false, false, false, "", "");
     }
     shot
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_by_model_finds_any_picture_of_it() {
+        let d = std::env::var("ACECM_TEST_DIR").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir()).join(format!("looks-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for n in ["ks_a@1234567890@big.png", "ks_a@1234567890.small.jpg", "ks_a_gt3@1234567890.png", "ks_b.png"] {
+            std::fs::write(d.join(n), "x").unwrap();
+        }
+        assert_eq!(any_look(&d, "ks_a"), None);
+        std::fs::write(d.join("ks_a@1234567890.png"), "x").unwrap();
+        assert_eq!(any_look(&d, "ks_a"), Some(d.join("ks_a@1234567890.png")));
+        assert_eq!(any_look(&d.join("no"), "ks_a"), None);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }
